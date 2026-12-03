@@ -34,6 +34,22 @@ def init_db() -> None:
 def _ensure_schema_compatibility(engine) -> None:
     inspector = inspect(engine)
     table_names = set(inspector.get_table_names())
+    if "devices" in table_names:
+        device_columns = {c["name"] for c in inspector.get_columns("devices")}
+        with engine.begin() as connection:
+            for name, kind in {
+                "firmware_version": "VARCHAR",
+                "firmware_build": "VARCHAR",
+                "firmware_target": "VARCHAR",
+                "firmware_config_id": "VARCHAR",
+                "firmware_seen_at": "DATETIME",
+                "update_release_id": "INTEGER",
+                "update_status": "VARCHAR",
+                "update_error": "VARCHAR",
+                "update_updated_at": "DATETIME",
+            }.items():
+                if name not in device_columns:
+                    connection.execute(text(f"ALTER TABLE devices ADD COLUMN {name} {kind}"))
     if "apartments" not in table_names:
         return
 

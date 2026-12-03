@@ -61,6 +61,51 @@ class AccessCode(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class Manager(SQLModel, table=True):
+    __tablename__ = "managers"
+
+    id: int | None = Field(default=None, primary_key=True)
+    apartment_id: str = Field(index=True, max_length=100)
+    name: str = Field(max_length=100)
+    key_hash: str = Field(unique=True, index=True, max_length=64)
+    enabled: bool = Field(default=True)
+    removed: bool = Field(default=False)
+    expires_at: datetime = Field(index=True)
+    last_login_at: datetime | None = None
+    last_activity_at: datetime | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class ManagerSession(SQLModel, table=True):
+    __tablename__ = "manager_sessions"
+
+    token_hash: str = Field(primary_key=True, max_length=64)
+    manager_id: int = Field(foreign_key="managers.id", index=True)
+    expires_at: datetime = Field(index=True)
+
+
+class ManagerAudit(SQLModel, table=True):
+    __tablename__ = "manager_audit"
+
+    id: int | None = Field(default=None, primary_key=True)
+    manager_id: int = Field(index=True)
+    apartment_id: str = Field(index=True, max_length=100)
+    action: str = Field(max_length=64)
+    resource_id: int | None = None
+    command_status: str | None = Field(default=None, max_length=32)
+    command_removed: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+
+
+class ManagerAuthFailure(SQLModel, table=True):
+    __tablename__ = "manager_auth_failures"
+
+    id: int | None = Field(default=None, primary_key=True)
+    ip_address: str = Field(index=True, max_length=64)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+
+
 class Device(SQLModel, table=True):
     __tablename__ = "devices"
 
@@ -69,6 +114,15 @@ class Device(SQLModel, table=True):
     device_name: str = Field(max_length=100)
     device_token_hash: str = Field(unique=True, index=True, max_length=255)
     last_seen: datetime | None = Field(default=None, index=True)
+    firmware_version: str | None = None
+    firmware_build: str | None = None
+    firmware_target: str | None = None
+    firmware_config_id: str | None = None
+    firmware_seen_at: datetime | None = None
+    update_release_id: int | None = None
+    update_status: str | None = None
+    update_error: str | None = None
+    update_updated_at: datetime | None = None
     last_ip: str | None = Field(default=None, max_length=64)
     online_status: str | None = Field(default=None, max_length=32)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -121,3 +175,17 @@ class AccessLog(SQLModel, table=True):
     result: str = Field(index=True, max_length=32)
     reason: str | None = Field(default=None, max_length=255)
     command_id: int | None = Field(default=None, foreign_key="door_commands.id")
+
+
+class FirmwareRelease(SQLModel, table=True):
+    __tablename__ = "firmware_releases"
+
+    id: int | None = Field(default=None, primary_key=True)
+    version: str
+    build_id: str = Field(unique=True, index=True)
+    target: str
+    config_id: str
+    sha256: str = Field(unique=True)
+    byte_size: int
+    signature: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

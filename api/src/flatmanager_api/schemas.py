@@ -66,6 +66,15 @@ class AdminDeviceCreateResponse(BaseModel):
 
 
 class AdminDeviceSummaryResponse(BaseModel):
+    firmware_version: str | None = None
+    firmware_build: str | None = None
+    firmware_target: str | None = None
+    firmware_config_id: str | None = None
+    firmware_seen_at: datetime | None = None
+    update_release_id: int | None = None
+    update_status: str | None = None
+    update_error: str | None = None
+    update_updated_at: datetime | None = None
     id: int
     apartment_id: str
     apartment_timezone: str = "UTC"

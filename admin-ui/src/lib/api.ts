@@ -1,4 +1,5 @@
 import type {
+  FirmwareRelease,
   AccessCodeForm,
   AccessCodeSummary,
   AccessLogSummary,
@@ -11,6 +12,8 @@ import type {
   DeviceStatus,
   DeviceUpdatePayload,
   NewDeviceResponse,
+  Manager,
+  ManagerAudit,
   RotateDeviceTokenResponse,
 } from "../types";
 import { clearAdminToken } from "./session";
@@ -83,6 +86,46 @@ async function request<T>(
 }
 
 export const api = {
+  listFirmware(token: string) {
+    return request<FirmwareRelease[]>("/api/admin/firmware", token);
+  },
+  uploadFirmware(token: string, binary: File, signature: File) {
+    const body = new FormData();
+    body.append("file", binary);
+    body.append("signature", signature);
+    return request<FirmwareRelease>("/api/admin/firmware", token, { method: "POST", body });
+  },
+  cancelFirmware(token: string, deviceId: number) {
+    return request<{status: string}>(`/api/admin/devices/${deviceId}/firmware`, token, { method: "DELETE" });
+  },
+  installFirmware(token: string, deviceId: number, releaseId: number) {
+    return request<{status: string}>(`/api/admin/devices/${deviceId}/firmware/${releaseId}`, token, { method: "POST" });
+  },
+  listManagers(token: string) {
+    return request<Manager[]>("/api/admin/managers", token);
+  },
+  createManager(token: string, payload: { name: string; apartment_id: string; expires_at: string }) {
+    return request<Manager & { raw_key: string }>("/api/admin/managers", token, {
+      method: "POST", body: JSON.stringify(payload),
+    });
+  },
+  updateManager(token: string, id: number, payload: { enabled?: boolean; expires_at?: string }) {
+    return request<Manager>(`/api/admin/managers/${id}`, token, {
+      method: "PATCH", body: JSON.stringify(payload),
+    });
+  },
+  recreateManagerKey(token: string, id: number) {
+    return request<Manager & { raw_key: string }>(`/api/admin/managers/${id}/recreate-key`, token, {
+      method: "POST",
+    });
+  },
+  deleteManager(token: string, id: number) {
+    return request<void>(`/api/admin/managers/${id}`, token, { method: "DELETE" });
+  },
+  managerAudit(token: string, id: number, before?: number) {
+    const query = before === undefined ? "" : `?before=${before}`;
+    return request<ManagerAudit[]>(`/api/admin/managers/${id}/audit${query}`, token);
+  },
   listApartmentTimezones(adminToken: string, apartmentId?: string) {
     const query = apartmentId ? `?apartment_id=${encodeURIComponent(apartmentId)}` : "";
     return request<ApartmentTimezone[]>(`/api/admin/apartments${query}`, adminToken);

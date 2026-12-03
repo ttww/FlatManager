@@ -30,7 +30,7 @@ from sqlmodel import Session, select
 
 from ..db import get_session
 from ..device_queue import get_queue_manager
-from ..models import AccessCode, AccessLog, Apartment, ApartmentImage, Device, DoorCommand
+from ..models import AccessCode, AccessLog, Apartment, ApartmentImage, Device, DoorCommand, Manager
 from ..schemas import (
     AccessLogSummaryResponse,
     AdminAccessCodeCreateRequest,
@@ -253,6 +253,15 @@ def access_code_to_summary(
 
 def device_to_summary(device: Device, apartment_timezone: str) -> AdminDeviceSummaryResponse:
     return AdminDeviceSummaryResponse(
+        firmware_version=device.firmware_version,
+        firmware_build=device.firmware_build,
+        firmware_target=device.firmware_target,
+        firmware_config_id=device.firmware_config_id,
+        firmware_seen_at=device.firmware_seen_at,
+        update_release_id=device.update_release_id,
+        update_status=device.update_status,
+        update_error=device.update_error,
+        update_updated_at=device.update_updated_at,
         id=device.id,
         apartment_id=device.apartment_id,
         apartment_timezone=apartment_timezone,

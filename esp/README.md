@@ -30,6 +30,34 @@ Use ESP32-S2 only.
 - `lolin_s2_mini`: ESP32-S2 LOLIN S2 Mini USB/serial upload
 - `lolin_s2_mini_ota`: ESP32-S2 LOLIN S2 Mini OTA upload
 
+## RGB status LED
+
+The optional addressable RGB status LED is enabled when `FM_RGB_LED_PIN` is
+defined. The `esp32_c6_test` environment uses GPIO 8; the default S2
+environments do not enable it.
+
+| Color | State |
+| --- | --- |
+| 🤍 White | Booting |
+| 💙 Blue | Trying to connect to Wi-Fi |
+| 🩵 Cyan | Wi-Fi connected; no successful FlatManager response yet |
+| 💚 Green | Polling after a successful FlatManager response |
+| 💛 Yellow | No command received; briefly waiting before the next poll |
+| 🧡 Orange | Poll request failed |
+| ❤️ Red | FlatManager authentication failed |
+| 🩷 Magenta | Executing the door-opening relay pulses |
+| 💙 Pulsing blue | Downloading and writing a firmware update |
+| 💜 Pulsing violet | Verifying the downloaded update, then preparing to restart |
+| 💚 Three green flashes | New firmware started and confirmed through the API |
+| ❤️ Three red flashes | Firmware update failed; the running firmware remains active |
+
+Update pulses vary between low and high brightness without turning fully off.
+A separate renderer task keeps the animation running during blocking network and
+verification work. Update animations temporarily override normal status colors;
+after the three result flashes, the latest normal status is restored. The green
+success signal requires a pending OTA boot confirmed through the API; a normal
+USB installation does not flash success. Verification can be brief for small images.
+
 ## Build and upload
 
 ```bash
@@ -77,3 +105,51 @@ Renew the Root CA include before expiry using:
 ```
 
 The firmware will warn before CA expiry (`FM_ROOT_CA_WARN_BEFORE_DAYS`).
+
+## Managed server OTA
+
+### Release a new version
+
+After changing the firmware, set the central version in `platformio.ini`:
+
+```ini
+[common]
+firmware_version = 0.2.2
+```
+
+Then build for the intended device. Run these commands from the repository root:
+
+```bash
+cd esp
+# Luna test device (ESP32-C6):
+pio run -e esp32_c6_test
+# Luna on-site device (LOLIN S2 Mini):
+pio run -e lolin_s2_mini
+```
+
+The version in `[common]` applies to all boards. Optionally, override it for one
+build with `FM_FIRMWARE_VERSION=0.2.3 pio run -e esp32_c6_test`.
+Each build also receives a unique build ID. The signing key must be available at
+`esp/keys/ota-signing.pem` (relative to the repository root), or selected through
+`FM_OTA_SIGNING_KEY`.
+
+1. Open [Admin > Devices](https://experiments.thomaswelsch.de/admin/devices).
+2. Under **Publish signed firmware**, select both files from the same build:
+   - Test device: `.pio/build/esp32_c6_test/firmware.bin` and `firmware.bin.sig`.
+   - On-site device: `.pio/build/lolin_s2_mini/firmware.bin` and `firmware.bin.sig`.
+   These paths are relative to the `esp` directory.
+3. Click **Upload firmware**. This publishes the release without installing it.
+4. In the intended device row, select the uploaded release and click **Install update**.
+5. Wait for the device to report the new version and **succeeded**. The device checks
+   approximately once a minute; downloading and restarting take additional time.
+
+Images are device-specific because configuration and credentials are still compiled
+in. Keep the intended device's secrets configured when building. Upload the application
+`firmware.bin`, not a factory/merged image. SSH is not needed for this release flow.
+
+The on-site device first needs the new firmware installed manually, preferably over
+USB to include the matching bootloader and partition layout. It can then receive
+managed server updates. Door control is temporarily unavailable during an update.
+
+See [OTA.md](OTA.md) for signing-key backup, recovery, security and bootloader rollback
+requirements.

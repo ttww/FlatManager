@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401
@@ -74,6 +74,14 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+
+
+@app.middleware("http")
+async def prevent_manager_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/api/manager/", "/api/admin/managers")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/health", tags=["system"])

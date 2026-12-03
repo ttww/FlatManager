@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     token_hash_algorithm: str = Field(default="sha256")
 
     admin_token: str = Field(default=DEFAULT_ADMIN_TOKEN)
+    manager_ui_origin: str = Field(default="")
 
     command_expiration_seconds: int = Field(default=10)
     default_open_duration_ms: int = Field(default=1500)
@@ -56,6 +57,8 @@ class Settings(BaseSettings):
     lockout_apartment_failed_attempts_threshold: int = Field(default=24)
     guest_min_retry_interval_seconds: float = Field(default=1.5)
     guest_min_retry_failures_threshold: int = Field(default=3)
+
+    firmware_dir: str = "./data/firmware"
 
     guest_backgrounds_dir: str = Field(default="./data/guest-backgrounds")
     guest_background_max_bytes: int = Field(default=5 * 1024 * 1024)
@@ -116,6 +119,27 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_non_dev_secrets(self) -> "Settings":
+        if self.manager_ui_origin:
+            origin = urlsplit(self.manager_ui_origin)
+            if (
+                not origin.hostname
+                or origin.username is not None
+                or origin.path
+                or origin.query
+                or origin.fragment
+                or origin.scheme not in {"https", "http"}
+                or (
+                    origin.scheme == "http"
+                    and (
+                        self.app_env != "development"
+                        or origin.hostname not in {"localhost", "127.0.0.1"}
+                    )
+                )
+            ):
+                raise ValueError(
+                    "MANAGER_UI_ORIGIN must be an HTTPS origin without a trailing slash "
+                    "(HTTP localhost is allowed in development)."
+                )
         if self.chatgpt_guest_mcp_url and not self.chatgpt_guest_public_url:
             raise ValueError("CHATGPT_GUEST_MCP_URL requires CHATGPT_GUEST_PUBLIC_URL.")
         proxy_token = self.chatgpt_guest_mtls_proxy_token.get_secret_value()

@@ -1,6 +1,7 @@
 # ruff: noqa: F403,F405
 from fastapi import APIRouter
 
+from ..models import ManagerAudit
 from .deps import *
 
 router = APIRouter(prefix="/api")
@@ -55,6 +56,14 @@ def admin_create_access_code(
     payload: AdminAccessCodeCreateRequest,
     session: Annotated[Session, Depends(get_session)],
 ) -> AdminAccessCodeSummaryResponse:
+    return create_access_code(payload, session)
+
+
+def create_access_code(
+    payload: AdminAccessCodeCreateRequest,
+    session: Session,
+    audit: ManagerAudit | None = None,
+) -> AdminAccessCodeSummaryResponse:
     now = utc_now()
     apartment = get_apartment_or_404(session, payload.apartment_id)
     input_timezone = payload.input_timezone or apartment.timezone
@@ -96,6 +105,10 @@ def admin_create_access_code(
         updated_at=now,
     )
     session.add(access_code)
+    if audit is not None:
+        session.flush()
+        audit.resource_id = access_code.id
+        session.add(audit)
     session.commit()
     session.refresh(access_code)
     return access_code_to_summary(access_code, apartment.timezone)

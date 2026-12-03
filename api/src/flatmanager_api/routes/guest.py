@@ -7,6 +7,7 @@ from .deps import *
 
 router = APIRouter(prefix="/api")
 
+
 @router.post(
     "/guest/open",
     response_model=GuestOpenResponse,
@@ -172,6 +173,11 @@ def queue_guest_open(
             return GuestOpenResponse(status="offline", message="The door device is offline.")
         return GuestOpenResponse(status="denied", message=NEUTRAL_DENIED_MESSAGE)
 
+    if device.update_status in {"queued", "downloading", "rebooting"}:
+        return GuestOpenResponse(
+            status="offline", message="The door device is updating. Please try again shortly."
+        )
+
     conditions = [
         AccessCode.id == access_code.id,
         AccessCode.apartment_id == apartment_id,
@@ -237,6 +243,7 @@ def queue_guest_open(
 
     return GuestOpenResponse(status="accepted", message=SUCCESS_MESSAGE, command_id=command_id)
 
+
 @router.get(
     "/guest/background-url",
     response_model=GuestBackgroundUrlResponse,
@@ -263,6 +270,7 @@ def guest_background_url(
         return GuestBackgroundUrlResponse(image_url=None)
 
     return GuestBackgroundUrlResponse(image_url=build_guest_background_url(request, apartment_id))
+
 
 @router.get(
     "/guest/background/{apartment_id}",
@@ -317,6 +325,7 @@ def guest_get_background(
         media_type=media_type,
         headers={"Cache-Control": "private, max-age=60"},
     )
+
 
 @router.get(
     "/guest/command-status/{command_id}",

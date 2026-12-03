@@ -1,6 +1,7 @@
 # ruff: noqa: F403,F405
 from fastapi import APIRouter
 
+from ..models import ManagerAudit
 from .deps import *
 
 router = APIRouter(prefix="/api")
@@ -51,6 +52,17 @@ def admin_delete_all_commands(
     session: Annotated[Session, Depends(get_session)],
 ) -> None:
     for command in session.exec(select(DoorCommand)).all():
+        events = session.exec(
+            select(ManagerAudit).where(
+                ManagerAudit.action == "open_requested",
+                ManagerAudit.resource_id == command.id,
+                ManagerAudit.command_removed.is_(False),
+            )
+        ).all()
+        for event in events:
+            event.command_status = command.status
+            event.command_removed = True
+            session.add(event)
         session.delete(command)
     session.commit()
 
@@ -70,6 +82,15 @@ def admin_manual_open(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> AdminManualOpenResponse:
+    return queue_manual_open(payload, request, session)
+
+
+def queue_manual_open(
+    payload: AdminManualOpenRequest,
+    request: Request,
+    session: Session,
+    audit: ManagerAudit | None = None,
+) -> AdminManualOpenResponse:
     get_apartment_or_404(session, payload.apartment_id)
     device = session.exec(
         select(Device).where(Device.apartment_id == payload.apartment_id).order_by(Device.id.asc())
@@ -77,6 +98,8 @@ def admin_manual_open(
     if device is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
 
+    if device.update_status in {"queued", "downloading", "rebooting"}:
+        raise HTTPException(status_code=409, detail="Device firmware update in progress")
     duration_ms = payload.duration_ms or settings.default_open_duration_ms
     command = DoorCommand(
         device_id=device.id,
@@ -84,11 +107,15 @@ def admin_manual_open(
         command="open",
         duration_ms=duration_ms,
         status="pending",
-        source="admin_manual",
+        source="manager_manual" if audit else "admin_manual",
         access_code_id=None,
     )
     session.add(command)
     session.flush()
+    if audit is not None:
+        audit.resource_id = command.id
+        audit.command_status = command.status
+        session.add(audit)
 
     ip_address = request.client.host if request.client else "unknown"
     log_access_event(

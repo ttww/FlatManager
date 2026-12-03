@@ -20,10 +20,17 @@
 #endif
 
 #include "firmware_config.h"
+#include "update_led.h"
 
 #if defined(ESP32)
 #include "root_ca.h"
 #endif
+
+// Defer Arduino's default early OTA confirmation until our authenticated API check.
+extern "C" bool verifyRollbackLater()
+{
+    return true;
+}
 
 namespace
 {
@@ -40,6 +47,9 @@ namespace
     bool g_time_synced = false;
     uint8_t g_backoff_index = 0;
     uint8_t g_wifi_index = 0;
+    uint32_t g_last_wifi_ok_ms = 0;
+    // Restart the device if Wi-Fi could not be (re)established for this long.
+    constexpr uint32_t kWifiDownRestartMs = 5UL * 60UL * 1000UL;
 
 #ifndef FM_ALLOW_INSECURE_TLS_AFTER_CA_EXPIRE
 #define FM_ALLOW_INSECURE_TLS_AFTER_CA_EXPIRE 0
@@ -235,6 +245,44 @@ namespace
         }
     }
 
+    // Optional status LED (addressable RGB). Active only if FM_RGB_LED_PIN is defined.
+    enum class Led
+    {
+        kOff,
+        kBoot,         // white
+        kWifiTry,      // blue
+        kWifiUp,       // cyan: Wi-Fi connected, backend not reached yet
+        kBackendOk,    // green: connected to FlatManager, waiting for commands
+        kRepoll,       // yellow: poll cycle ended, reconnecting
+        kError,        // orange: network/HTTP error
+        kAuthError,    // red
+        kDoorOpen,     // magenta
+    };
+
+    void set_status_led(Led state)
+    {
+#ifdef FM_RGB_LED_PIN
+        uint8_t r = 0, g = 0, b = 0;
+        switch (state)
+        {
+        case Led::kBoot: r = g = b = 12; break;
+        case Led::kWifiTry: b = 25; break;
+        case Led::kWifiUp: g = 15; b = 15; break;
+        case Led::kBackendOk: g = 20; break;
+        case Led::kRepoll: r = 20; g = 15; break;
+        case Led::kError: r = 25; g = 6; break;
+        case Led::kAuthError: r = 30; break;
+        case Led::kDoorOpen: r = 30; b = 30; break;
+        case Led::kOff: break;
+        }
+        update_led::set_normal(r, g, b);
+#else
+        (void)state;
+#endif
+    }
+
+    bool g_backend_ok = false;
+
     void set_relay_state(bool on)
     {
         const bool relay_pin_high = cfg::kRelayActiveHigh ? on : !on;
@@ -419,11 +467,14 @@ namespace
         }
 
         ArduinoOTA.onStart([]()
-                           { Serial.println("OTA start"); });
+                           { update_led::show(update_led::Animation::kDownloading);
+                             Serial.println("OTA start"); });
         ArduinoOTA.onEnd([]()
-                         { Serial.println("OTA done"); });
+                         { update_led::show(update_led::Animation::kVerifying);
+                           Serial.println("OTA done"); });
         ArduinoOTA.onError([](ota_error_t error)
-                           { Serial.printf("OTA error: %u\n", static_cast<unsigned>(error)); });
+                           { update_led::show(update_led::Animation::kFailure);
+                             Serial.printf("OTA error: %u\n", static_cast<unsigned>(error)); });
 
         ArduinoOTA.begin();
         g_ota_initialized = true;
@@ -463,6 +514,8 @@ namespace
         log_kv("Device hostname", cfg::kDeviceName);
         log_kv("Mode", "station");
 
+        g_backend_ok = false;
+        set_status_led(Led::kWifiTry);
         WiFi.begin(net.ssid, net.password);
         Serial.printf("%sConnecting to Wi-Fi...%s\n", kAnsiBlue, kAnsiReset);
 
@@ -497,6 +550,7 @@ namespace
             }
         }
 
+        set_status_led(Led::kWifiUp);
         log_wifi_status();
         initialize_ota_once();
         return true;
@@ -653,6 +707,7 @@ namespace
         log_kv_u32("Pulse duration ms", safe_duration_ms);
         log_kv_u32("Pause before 2nd ms", kSecondPulsePauseMs);
 
+        set_status_led(Led::kDoorOpen);
         for (uint8_t pulse_index = 1; pulse_index <= 2; ++pulse_index)
         {
             Serial.printf(
@@ -696,6 +751,7 @@ namespace
         if (strcmp(command, "none") == 0)
         {
             Serial.println("No command available");
+            set_status_led(Led::kRepoll);
             const uint32_t jitter = random(cfg::kReconnectJitterMinMs, cfg::kReconnectJitterMaxMs + 1);
             safe_delay_ms(jitter);
             return PollResult::kNoCommand;
@@ -744,6 +800,7 @@ namespace
         }
 
         log_heap("Heap before GET");
+        set_status_led(g_backend_ok ? Led::kBackendOk : Led::kWifiUp);
 
         String body;
 
@@ -772,6 +829,8 @@ namespace
                     endpoint.c_str());
                 https.end();
                 client.reset();
+                g_backend_ok = false;
+                set_status_led(Led::kAuthError);
                 log_heap("Heap after GET auth");
                 safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
                 return PollResult::kAuthError;
@@ -786,11 +845,14 @@ namespace
                     endpoint.c_str());
                 https.end();
                 client.reset();
+                g_backend_ok = false;
+                set_status_led(Led::kError);
                 log_heap("Heap after GET fail");
                 safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
                 return PollResult::kTransientError;
             }
 
+            g_backend_ok = true;
             body = https.getString();
             Serial.printf(
                 "wait-command HTTP status: %d target=%s remote=%s response_bytes=%u\n",
@@ -856,10 +918,14 @@ namespace
 
 } // namespace
 
+#include "ota_updater.h"
+
 void setup()
 {
     Serial.begin(115200);
     Serial.setDebugOutput(true);
+    update_led::begin();
+    set_status_led(Led::kBoot);
     delay(2000);
     Serial.println();
 #if defined(ESP8266)
@@ -879,6 +945,7 @@ void setup()
     init_relay_gpio();
     Serial.println("Boot stage: relay GPIO initialized");
     print_boot_configuration();
+    Serial.printf("Firmware: %s build=%s target=%s\n", FM_OTA_VERSION, FM_OTA_BUILD_ID, FM_OTA_TARGET);
 }
 
 void loop()
@@ -887,14 +954,22 @@ void loop()
 
     if (!connect_wifi())
     {
+        if (millis() - g_last_wifi_ok_ms > kWifiDownRestartMs)
+        {
+            Serial.println("Wi-Fi down for more than 5 minutes, restarting device");
+            Serial.flush();
+            ESP.restart();
+        }
         const uint32_t delay_ms = next_backoff_delay_ms();
         Serial.printf("Wi-Fi reconnect backoff: %lu ms\n", static_cast<unsigned long>(delay_ms));
         safe_delay_ms(delay_ms);
         return;
     }
 
+    g_last_wifi_ok_ms = millis();
     sync_time_if_needed();
 
+    firmware_ota::check();
     const PollResult result = wait_for_command_once();
     Serial.printf("Poll result: %s\n", poll_result_name(result));
     if (result == PollResult::kNoCommand || result == PollResult::kProcessed)

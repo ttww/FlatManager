@@ -10,3 +10,6 @@ docs/node_modules/
 /api/data/guest-backgrounds
 /api/data/apartment-gallery
 /pcb
+
+/api/data/firmware/
+.env

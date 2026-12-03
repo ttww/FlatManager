@@ -500,6 +500,15 @@ def admin_delete_apartment(
             detail="Cannot delete apartment with existing access codes.",
         )
 
+    has_managers = session.exec(
+        select(Manager.id).where(Manager.apartment_id == apartment_id, Manager.removed.is_(False))
+    ).first()
+    if has_managers is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete apartment with existing managers.",
+        )
+
     has_images = session.exec(
         select(ApartmentImage.id).where(ApartmentImage.apartment_id == apartment_id).limit(1)
     ).first()

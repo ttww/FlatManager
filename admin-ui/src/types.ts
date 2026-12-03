@@ -35,7 +35,27 @@ export type AccessLogSummary = {
   access_code_id: number | null;
 };
 
+export type FirmwareRelease = {
+  id: number;
+  version: string;
+  build_id: string;
+  target: string;
+  config_id: string;
+  sha256: string;
+  byte_size: number;
+  created_at: string;
+};
+
 export type AdminDevice = {
+  firmware_version: string | null;
+  firmware_build: string | null;
+  firmware_target: string | null;
+  firmware_config_id: string | null;
+  firmware_seen_at: string | null;
+  update_release_id: number | null;
+  update_status: string | null;
+  update_error: string | null;
+  update_updated_at: string | null;
   id: number;
   apartment_id: string;
   apartment_timezone: string;
@@ -134,4 +154,25 @@ export type ApartmentUpdatePayload = {
   country_code?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+};
+
+export type Manager = {
+  id: number;
+  name: string;
+  apartment_id: string;
+  enabled: boolean;
+  expired: boolean;
+  removed: boolean;
+  expires_at: string;
+  last_login_at: string | null;
+  last_activity_at: string | null;
+  created_at: string;
+};
+
+export type ManagerAudit = {
+  id: number;
+  action: string;
+  resource_id: number | null;
+  created_at: string;
+  command_status: string | null;
 };

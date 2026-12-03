@@ -34,3 +34,15 @@ def test_development_allows_default_secrets() -> None:
 
     assert settings.admin_token == DEFAULT_ADMIN_TOKEN
     assert settings.security_pepper == DEFAULT_SECURITY_PEPPER
+
+
+def test_manager_origin_must_be_https_outside_local_development() -> None:
+    with pytest.raises(ValueError, match="MANAGER_UI_ORIGIN"):
+        Settings(
+            app_env="production",
+            admin_token="custom-admin-token",
+            security_pepper="custom-pepper",
+            manager_ui_origin="http://example.com",
+        )
+    with pytest.raises(ValueError, match="MANAGER_UI_ORIGIN"):
+        Settings(manager_ui_origin="https://example.com/manager")

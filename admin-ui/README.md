@@ -58,6 +58,7 @@ npm run build
 ## Implemented routes
 
 - `/login`
+- `/managers`
 - `/codes`
 - `/devices`
 - `/commands`

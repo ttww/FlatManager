@@ -50,6 +50,11 @@ The API intentionally uses SQLite for the current FlatManager workload.
 
 ## Implemented endpoints
 
+- `/api/admin/managers`: create and list flat managers; update, recreate keys,
+  remove, and inspect manager activity under `/api/admin/managers/{id}`.
+- `/api/manager/`: browser login/logout, current manager, scoped access-code
+  management, manual open and command status. Integrations may authenticate with
+  a manager key as `Authorization: Bearer <key>`.
 - GET /health
 - GET /api/admin/apartments
 - GET /api/admin/apartments/{apartment_id}
@@ -87,6 +92,13 @@ The API intentionally uses SQLite for the current FlatManager workload.
 - PATCH /api/admin/access-codes/{code_id}
 - POST /api/admin/access-codes/{code_id}/deactivate
 - DELETE /api/admin/access-codes/{code_id}
+
+Manager keys are shown only on creation or recreation. The server stores hashes,
+and manager access is checked against the assigned flat, enabled state and expiry
+on each request. Set `MANAGER_UI_ORIGIN` to the exact HTTPS manager portal origin
+for browser login. Manager sessions use secure HttpOnly cookies and are invalidated
+when access is disabled, removed or the key is recreated. See the
+[manager portal setup](../README.md#manager-portal).
 
 ## Apartment metadata and gallery notes
 

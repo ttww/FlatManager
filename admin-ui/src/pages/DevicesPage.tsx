@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { formatDateTime, getDisplayTimezone, statusClass, type TimezoneDisplayMode } from "../lib/format";
 import { guestUrl } from "../lib/guestUrl";
 import { getAdminToken } from "../lib/session";
-import type { AdminDevice, ApartmentTimezone, NewDeviceResponse, RotateDeviceTokenResponse } from "../types";
+import type { FirmwareRelease, AdminDevice, ApartmentTimezone, NewDeviceResponse, RotateDeviceTokenResponse } from "../types";
 
 type DevicesPageProps = {
   timezoneDisplayMode: TimezoneDisplayMode;
@@ -14,6 +14,11 @@ type DevicesPageProps = {
 };
 
 export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPageProps) {
+  const [releases, setReleases] = useState<FirmwareRelease[]>([]);
+  const [binary, setBinary] = useState<File | null>(null);
+  const [signature, setSignature] = useState<File | null>(null);
+  const [firmwareBusy, setFirmwareBusy] = useState(false);
+  const [selectedRelease, setSelectedRelease] = useState<Record<number, number>>({});
   const [devices, setDevices] = useState<AdminDevice[]>([]);
   const [apartmentIds, setApartmentIds] = useState<string[]>([]);
   const [apartmentId, setApartmentId] = useState("");
@@ -29,8 +34,11 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
 
   const load = async () => {
     try {
-      const rows = await api.listDevices(getAdminToken());
+      const [rows, firmware] = await Promise.all([
+        api.listDevices(getAdminToken()), api.listFirmware(getAdminToken()),
+      ]);
       setDevices(rows);
+      setReleases(firmware);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to load devices");
     }
@@ -44,6 +52,46 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
       .then((rows: ApartmentTimezone[]) => setApartmentIds(rows.map((r) => r.apartment_id)))
       .catch(() => setApartmentIds([]));
   }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => void load(), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const onUploadFirmware = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!binary || !signature) return;
+    setFirmwareBusy(true);
+    try {
+      const release = await api.uploadFirmware(getAdminToken(), binary, signature);
+      setMessage(`Firmware ${release.version} uploaded. Select a device to install it.`);
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Firmware upload failed");
+    } finally { setFirmwareBusy(false); }
+  };
+
+  const onCancelFirmware = async (deviceId: number) => {
+    setFirmwareBusy(true);
+    try {
+      await api.cancelFirmware(getAdminToken(), deviceId);
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not cancel update");
+    } finally { setFirmwareBusy(false); }
+  };
+
+  const onInstallFirmware = async (device: AdminDevice, releaseId: number) => {
+    if (!window.confirm(`Install firmware on ${device.device_name}? Door control will be temporarily unavailable during the update.`)) return;
+    setFirmwareBusy(true);
+    try {
+      await api.installFirmware(getAdminToken(), device.id, releaseId);
+      setMessage("Update queued. The device checks for updates approximately every minute.");
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Firmware update failed");
+    } finally { setFirmwareBusy(false); }
+  };
 
   const onCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -177,6 +225,13 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
 
       {message ? <p className="inline-message">{message}</p> : null}
 
+      <h3>Publish signed firmware</h3>
+      <form onSubmit={(event) => void onUploadFirmware(event)} className="grid-form">
+        <label>Application binary (.bin)<input type="file" accept=".bin" required onChange={(event) => setBinary(event.target.files?.[0] ?? null)} /></label>
+        <label>RSA signature (.bin.sig)<input type="file" accept=".sig" required onChange={(event) => setSignature(event.target.files?.[0] ?? null)} /></label>
+        <button type="submit" disabled={firmwareBusy || !binary || !signature}>{firmwareBusy ? "Working..." : "Upload firmware"}</button>
+        <p>Uploading publishes a release. Installation is started separately for a compatible device.</p>
+      </form>
       <div className="table-wrap">
         <table>
           <thead>
@@ -186,6 +241,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
               <th>Name</th>
               <th>Status</th>
               <th>{lastSeenHeaderLabel}</th>
+              <th>Firmware</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -222,6 +278,26 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
                   <span className={`status-pill ${statusClass(device.status)}`}>{device.status}</span>
                 </td>
                 <td>{formatDateTime(device.last_seen, displayTimezone(device.apartment_timezone))}</td>
+                <td>
+                  <div>{device.firmware_version ?? "Unknown — initial flash required"}</div>
+                  {device.firmware_build && <small title={device.firmware_build}>{device.firmware_target} · {device.firmware_build.slice(0, 8)}</small>}
+                  <div>{device.update_status ?? ""}</div>
+                  {device.update_status === "queued" && <button type="button" disabled={firmwareBusy}
+                    onClick={() => void onCancelFirmware(device.id)}>Cancel queued update</button>}
+                  {device.update_error && <div role="alert">{device.update_error}</div>}
+                  {device.firmware_seen_at && <small>Reported: {formatDateTime(device.firmware_seen_at, displayTimezone(device.apartment_timezone))}</small>}
+                  {releases.some((r) => r.target === device.firmware_target && r.config_id === device.firmware_config_id && r.build_id !== device.firmware_build) && <div className="row-actions">
+                    <select aria-label={`Firmware for ${device.device_name}`}
+                      value={selectedRelease[device.id] ?? ""}
+                      onChange={(event) => setSelectedRelease((current) => ({...current, [device.id]: Number(event.target.value)}))}>
+                      <option value="">Select available firmware</option>
+                      {releases.filter((r) => r.target === device.firmware_target && r.config_id === device.firmware_config_id && r.build_id !== device.firmware_build).map((r) =>
+                        <option key={r.id} value={r.id}>{r.version} · {r.build_id.slice(0, 8)}</option>)}
+                    </select>
+                    <button type="button" disabled={firmwareBusy || !selectedRelease[device.id] || ["queued", "downloading", "rebooting"].includes(device.update_status ?? "")}
+                      onClick={() => void onInstallFirmware(device, selectedRelease[device.id])}>Install update</button>
+                  </div>}
+                </td>
                 <td>
                   <div className="row-actions">
                     {editingDeviceId === device.id ? (

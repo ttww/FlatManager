@@ -8,15 +8,19 @@ from .chatgpt_guest_auth import router as chatgpt_guest_auth_router
 from .commands import router as commands_router
 from .device_agent import router as device_agent_router
 from .devices import router as devices_router
+from .firmware import router as firmware_router
 from .guest import router as guest_router
+from .manager import router as manager_router
 
 router = APIRouter()
+router.include_router(firmware_router)
 router.include_router(apartments_router)
 router.include_router(devices_router)
 router.include_router(access_codes_router)
 router.include_router(commands_router)
 router.include_router(access_logs_router)
 router.include_router(guest_router)
+router.include_router(manager_router)
 router.include_router(chatgpt_guest_auth_router)
 router.include_router(chatgpt_guest_router)
 router.include_router(device_agent_router)

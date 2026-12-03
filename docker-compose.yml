@@ -47,3 +47,14 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+  manager-ui:
+    build:
+      context: ./manager-ui
+      dockerfile: Dockerfile
+    image: ${IMAGE_REPO:-flatmanager}/manager-ui:${TAG:-latest}
+    ports:
+      - "127.0.0.1:7980:80"
+    depends_on:
+      - api
+    restart: unless-stopped

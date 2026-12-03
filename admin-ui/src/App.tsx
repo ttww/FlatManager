@@ -10,6 +10,7 @@ import { CodesPage } from "./pages/CodesPage";
 import { CommandsPage } from "./pages/CommandsPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ManagersPage } from "./pages/ManagersPage";
 import { LogsPage } from "./pages/LogsPage";
 import { SupportPage } from "./pages/SupportPage";
 
@@ -84,6 +85,7 @@ function App() {
         >
           <Route path="/" element={<Navigate to="/codes" replace />} />
           <Route path="/apartments" element={<ApartmentsPage />} />
+          <Route path="/managers" element={<ManagersPage />} />
           <Route
             path="/codes"
             element={<CodesPage timezoneDisplayMode={timezoneDisplayMode} browserTimezone={browserTimezone} />}

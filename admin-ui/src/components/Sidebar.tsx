@@ -5,6 +5,7 @@ import { clearAdminToken } from "../lib/session";
 const links = [
   { to: "/apartments", label: "Apartments" },
   { to: "/codes", label: "Access Codes" },
+  { to: "/managers", label: "Managers" },
   { to: "/devices", label: "Devices" },
   { to: "/commands", label: "Commands" },
   { to: "/logs", label: "Access Logs" },

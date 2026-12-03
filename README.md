@@ -248,6 +248,49 @@ Notes:
 - The API trusts `X-Forwarded-*` headers only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1`). If Nginx reaches the container via the Docker bridge, set it in `api/.env` to that gateway address (e.g. `172.18.0.1`); otherwise signed background-image URLs are generated with `http://`. Avoid `*` unless the API port is not reachable from outside.
 - If you set `VITE_API_BASE_URL` to a different host instead, add the UI origins to `CORS_ALLOWED_ORIGINS` in `api/.env`.
 
+### Manager portal
+
+The separate `manager-ui` container listens on `127.0.0.1:7980`. It lets a manager
+manage the door codes for one flat and request a manual opener pulse. It does not
+provide a close/lock action or detect the physical door position.
+
+Set `MANAGER_UI_ORIGIN=https://manager.example.com` in `api/.env` to the exact
+HTTPS origin (no trailing slash), then rebuild and restart the services. On that
+origin, configure the HTTPS reverse proxy to forward `/manager/` to
+`http://127.0.0.1:7980` and `/api/manager/` to `http://127.0.0.1:8000`. Both
+paths must use the same origin; do not expose `/api/admin/` on the manager host.
+For example:
+
+```nginx
+location = /manager { return 308 /manager/; }
+location /manager/ {
+    proxy_pass http://127.0.0.1:7980;
+    proxy_set_header Host $host;
+}
+location /api/manager/ {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+In the admin UI, create a manager under **Managers**, select a flat and expiry,
+then securely share the one-time displayed key. Each manager needs a separate key.
+Renewing extends its expiry; disabling or recreating a key invalidates existing
+sessions. Recreating a key also invalidates the old key. Removed managers remain
+visible for audit purposes. Browser sessions last at most eight hours and never
+longer than the manager's access. Manager keys can also be sent as bearer tokens
+to `/api/manager/` for integrations. Keep them out of URLs, logs and source code.
+Changing `SECURITY_PEPPER` invalidates existing manager keys and sessions; recreate
+the keys after changing it.
+
+The **Activity** view records logins, API access, code operations and open requests.
+Command status confirms only the device's report, not physical door movement.
+Authentication failures are rate-limited by client IP; configure trusted proxy IPs
+as described in [API deployment notes](api/DEPLOYMENT_NOTES.md).
+
 ---
 
 ## Device Setup (ESP32-S2 in esp/)
