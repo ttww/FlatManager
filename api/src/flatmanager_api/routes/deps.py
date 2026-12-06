@@ -258,6 +258,7 @@ def device_to_summary(device: Device, apartment_timezone: str) -> AdminDeviceSum
         firmware_target=device.firmware_target,
         firmware_config_id=device.firmware_config_id,
         firmware_seen_at=device.firmware_seen_at,
+        wifi_ssid=device.wifi_ssid,
         update_release_id=device.update_release_id,
         update_status=device.update_status,
         update_error=device.update_error,

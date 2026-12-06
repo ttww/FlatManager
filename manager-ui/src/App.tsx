@@ -1,7 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiDate, localInput } from "./dates.js";
 
-type Manager = { name: string; apartment_id: string; apartment_timezone: string };
+type Manager = {
+  name: string;
+  apartment_id: string;
+  apartment_timezone: string;
+  door: { id: number; name: string } | null;
+};
 type Code = {
   id: number;
   active: boolean;
@@ -126,11 +131,12 @@ export default function App() {
     });
   };
   const open = () => {
-    if (!window.confirm("Request that the door opener is activated?")) return;
+    const door = manager?.door;
+    if (!door || !window.confirm(`Request opening for ${door.name} (device #${door.id})?`)) return;
     void run(async () => {
-      const result = await request<{ command_id: number }>("/open", "POST");
+      const result = await request<{ command_id: number }>("/open", "POST", { expected_device_id: door.id });
       setCommand(result.command_id);
-      setMessage("Open command requested. This does not confirm the door opened.");
+      setMessage("Open command requested.");
     });
   };
 
@@ -156,12 +162,14 @@ export default function App() {
       <button type="button" className="secondary" onClick={() => setCreatedCode("")}>Dismiss</button>
     </p>}
     <section><h2>Door</h2>
-      <p>Request a temporary opener pulse. The physical door position is not monitored.</p>
+      {manager.door
+        ? <p>Door: <strong>{manager.door.name}</strong> (device #{manager.door.id})</p>
+        : <p>No door configured for this flat.</p>}
       <div className="actions">
-        <button disabled={busy} onClick={open}>Request door opening</button>
+        <button disabled={busy || !manager.door} onClick={open}>Request door opening</button>
         {command !== null && <button className="secondary" disabled={busy} onClick={() => void run(async () => {
           const result = await request<{ status: string }>(`/commands/${command}`);
-          setMessage(`Command status: ${result.status}. This does not confirm the door opened.`);
+          setMessage(`Command status: ${result.status}.`);
         })}>Refresh command status</button>}
       </div>
     </section>

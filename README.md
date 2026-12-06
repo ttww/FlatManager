@@ -252,7 +252,9 @@ Notes:
 
 The separate `manager-ui` container listens on `127.0.0.1:7980`. It lets a manager
 manage the door codes for one flat and request a manual opener pulse. It does not
-provide a close/lock action or detect the physical door position.
+provide a close/lock action or detect the physical door position. The portal shows
+the selected door (the flat's lowest-ID device) and disables opening if no device
+is assigned. If the selection changes, refresh the portal before opening.
 
 Set `MANAGER_UI_ORIGIN=https://manager.example.com` in `api/.env` to the exact
 HTTPS origin (no trailing slash), then rebuild and restart the services. On that
@@ -277,7 +279,8 @@ location /api/manager/ {
 ```
 
 In the admin UI, create a manager under **Managers**, select a flat and expiry,
-then securely share the one-time displayed key. Each manager needs a separate key.
+then securely share the one-time displayed key. **Open Manager UI** links to the
+configured manager origin. Each manager needs a separate key.
 Renewing extends its expiry; disabling or recreating a key invalidates existing
 sessions. Recreating a key also invalidates the old key. Removed managers remain
 visible for audit purposes. Browser sessions last at most eight hours and never

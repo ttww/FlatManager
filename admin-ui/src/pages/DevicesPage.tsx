@@ -241,6 +241,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
               <th>Name</th>
               <th>Status</th>
               <th>{lastSeenHeaderLabel}</th>
+              <th>Last reported Wi-Fi</th>
               <th>Firmware</th>
               <th>Actions</th>
             </tr>
@@ -278,6 +279,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
                   <span className={`status-pill ${statusClass(device.status)}`}>{device.status}</span>
                 </td>
                 <td>{formatDateTime(device.last_seen, displayTimezone(device.apartment_timezone))}</td>
+                <td>{device.wifi_ssid ?? "Unknown"}</td>
                 <td>
                   <div>{device.firmware_version ?? "Unknown — initial flash required"}</div>
                   {device.firmware_build && <small title={device.firmware_build}>{device.firmware_target} · {device.firmware_build.slice(0, 8)}</small>}

@@ -64,7 +64,9 @@ Tips:
 1. Open **Devices**.
 2. Confirm at least one device exists for the apartment.
 3. Check status is **online**.
-4. Use **Rotate Token** only when re-provisioning a device.
+4. Check **Last reported Wi-Fi** for the SSID reported with the firmware version.
+   This may be outdated when the device is offline, and older firmware reports no SSID.
+5. Use **Rotate Token** only when re-provisioning a device.
 
 ![Admin Devices](./screenshots/admin-03-devices.png)
 

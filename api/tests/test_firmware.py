@@ -67,6 +67,30 @@ def upload(client, admin, image, signature):
     )
 
 
+def test_firmware_reports_last_wifi_ssid_and_accepts_older_firmware(ota):
+    client, _, admin, device, report, _, _ = ota
+    endpoint = "/api/device/firmware"
+
+    assert client.post(endpoint, json={**report, "wifi_ssid": "First Wi-Fi"}).status_code == 401
+    response = client.post(
+        endpoint, headers=device, json={**report, "wifi_ssid": "First Wi-Fi"}
+    )
+    assert response.status_code == 200
+    assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] == "First Wi-Fi"
+
+    response = client.post(
+        endpoint, headers=device, json={**report, "wifi_ssid": "Second Wi-Fi"}
+    )
+    assert response.status_code == 200
+    assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] == "Second Wi-Fi"
+    response = client.post(endpoint, headers=device, json={**report, "wifi_ssid": "x" * 33})
+    assert response.status_code == 422
+    assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] == "Second Wi-Fi"
+
+    assert client.post(endpoint, headers=device, json=report).status_code == 200
+    assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] is None
+
+
 def test_signed_ota_lifecycle_and_authorization(ota):
     client, device_id, admin, device, report, image, signature = ota
     assert client.get("/api/admin/firmware").status_code == 401

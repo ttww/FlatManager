@@ -4,6 +4,7 @@ Scratch.md
 api/data/flatmanager.db
 api/.env
 esp/include/secrets.h
+/esp/3.WIFI.txt
 esp/compile_commands.json
 docs/node_modules/
 *.pyc

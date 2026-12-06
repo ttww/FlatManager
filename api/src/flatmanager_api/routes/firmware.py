@@ -46,6 +46,7 @@ class FirmwareReport(BaseModel):
     build_id: str = Field(min_length=1, max_length=100)
     target: str = Field(min_length=1, max_length=64)
     config_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    wifi_ssid: str | None = Field(default=None, min_length=1, max_length=32)
     release_id: int | None = None
     status: Literal["idle", "downloading", "rebooting", "failed"] = "idle"
     error: str | None = Field(default=None, max_length=255)
@@ -185,6 +186,7 @@ def report_firmware(
     device.firmware_target = payload.target
     device.firmware_config_id = payload.config_id
     device.firmware_seen_at = utc_now()
+    device.wifi_ssid = payload.wifi_ssid
     release = (
         session.get(FirmwareRelease, device.update_release_id) if device.update_release_id else None
     )

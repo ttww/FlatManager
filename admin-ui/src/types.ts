@@ -52,6 +52,7 @@ export type AdminDevice = {
   firmware_target: string | null;
   firmware_config_id: string | null;
   firmware_seen_at: string | null;
+  wifi_ssid: string | null;
   update_release_id: number | null;
   update_status: string | null;
   update_error: string | null;

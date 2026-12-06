@@ -31,7 +31,7 @@ from .access_codes import (
     admin_update_access_code,
     create_access_code,
 )
-from .commands import queue_manual_open
+from .commands import get_manual_open_device, queue_manual_open
 from .deps import (
     as_utc,
     get_apartment_or_404,
@@ -58,6 +58,10 @@ class ManagerUpdate(BaseModel):
 
 class ManagerLogin(BaseModel):
     key: str = Field(min_length=1, max_length=256)
+
+
+class ManagerOpenRequest(BaseModel):
+    expected_device_id: int = Field(ge=1)
 
 
 class ManagerCodeCreate(BaseModel):
@@ -232,6 +236,12 @@ def list_managers(session: SessionDep) -> list[dict]:
     ]
 
 
+@router.get("/admin/manager-portal", dependencies=[Depends(require_admin_token)])
+def manager_portal() -> dict[str, str | None]:
+    origin = settings.manager_ui_origin
+    return {"url": f"{origin}/manager/" if origin else None}
+
+
 @router.patch("/admin/managers/{manager_id}", dependencies=[Depends(require_admin_token)])
 def update_manager(manager_id: int, payload: ManagerUpdate, session: SessionDep) -> dict:
     manager = find_manager(session, manager_id)
@@ -360,7 +370,12 @@ def logout(request: Request, response: Response, session: SessionDep, manager: M
 @router.get("/manager/me")
 def me(session: SessionDep, manager: ManagerDep) -> dict:
     apartment = get_apartment_or_404(session, manager.apartment_id)
-    return {**manager_summary(manager), "apartment_timezone": apartment.timezone}
+    device = get_manual_open_device(session, manager.apartment_id)
+    return {
+        **manager_summary(manager),
+        "apartment_timezone": apartment.timezone,
+        "door": {"id": device.id, "name": device.device_name} if device else None,
+    }
 
 
 @router.get("/manager/access-codes")
@@ -442,10 +457,19 @@ def delete_code(code_id: int, session: SessionDep, manager: ManagerDep) -> None:
 
 
 @router.post("/manager/open")
-def open_door(request: Request, session: SessionDep, manager: ManagerDep):
+def open_door(
+    request: Request,
+    session: SessionDep,
+    manager: ManagerDep,
+    payload: ManagerOpenRequest | None = None,
+):
     event = record(session, manager, "open_requested")
     return queue_manual_open(
-        AdminManualOpenRequest(apartment_id=manager.apartment_id), request, session, event
+        AdminManualOpenRequest(apartment_id=manager.apartment_id),
+        request,
+        session,
+        event,
+        expected_device_id=payload.expected_device_id if payload else None,
     )
 
 

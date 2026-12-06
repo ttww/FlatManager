@@ -17,6 +17,8 @@ export function ManagersPage() {
   const [auditName, setAuditName] = useState("");
   const [auditId, setAuditId] = useState<number | null>(null);
   const [moreAudit, setMoreAudit] = useState(false);
+  const [portalUrl, setPortalUrl] = useState<string | null>(null);
+  const [portalMessage, setPortalMessage] = useState("");
   const token = getAdminToken();
 
   const load = async () => {
@@ -36,6 +38,13 @@ export function ManagersPage() {
         })
         .catch((error: unknown) =>
           setMessage(error instanceof Error ? error.message : "Could not load managers."));
+      void api.managerPortal(token)
+        .then(({ url }) => {
+          setPortalUrl(url);
+          setPortalMessage(url ? "" : "Manager UI is not configured. Set MANAGER_UI_ORIGIN.");
+        })
+        .catch((error: unknown) =>
+          setPortalMessage(error instanceof Error ? error.message : "Could not load the manager UI link."));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [token]);
@@ -78,6 +87,12 @@ export function ManagersPage() {
         <h2>Managers</h2>
         <p>Give each person access to one flat. Dates use your browser timezone.</p>
       </header>
+      <div className="manager-portal">
+        {portalUrl
+          ? <a className="primary-button" href={portalUrl} target="_blank" rel="noopener noreferrer">Open Manager UI</a>
+          : <button className="primary-button" type="button" disabled>Open Manager UI</button>}
+        {portalMessage && <p className="inline-message" role="alert">{portalMessage}</p>}
+      </div>
       <form className="grid-form" onSubmit={create}>
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <label>Flat

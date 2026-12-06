@@ -43,6 +43,7 @@ def _ensure_schema_compatibility(engine) -> None:
                 "firmware_target": "VARCHAR",
                 "firmware_config_id": "VARCHAR",
                 "firmware_seen_at": "DATETIME",
+                "wifi_ssid": "VARCHAR(32)",
                 "update_release_id": "INTEGER",
                 "update_status": "VARCHAR",
                 "update_error": "VARCHAR",

@@ -119,6 +119,7 @@ class Device(SQLModel, table=True):
     firmware_target: str | None = None
     firmware_config_id: str | None = None
     firmware_seen_at: datetime | None = None
+    wifi_ssid: str | None = Field(default=None, max_length=32)
     update_release_id: int | None = None
     update_status: str | None = None
     update_error: str | None = None

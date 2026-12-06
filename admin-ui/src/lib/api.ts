@@ -104,6 +104,9 @@ export const api = {
   listManagers(token: string) {
     return request<Manager[]>("/api/admin/managers", token);
   },
+  managerPortal(token: string) {
+    return request<{ url: string | null }>("/api/admin/manager-portal", token);
+  },
   createManager(token: string, payload: { name: string; apartment_id: string; expires_at: string }) {
     return request<Manager & { raw_key: string }>("/api/admin/managers", token, {
       method: "POST", body: JSON.stringify(payload),

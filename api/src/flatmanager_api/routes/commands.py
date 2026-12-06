@@ -85,18 +85,29 @@ def admin_manual_open(
     return queue_manual_open(payload, request, session)
 
 
+def get_manual_open_device(session: Session, apartment_id: str) -> Device | None:
+    return session.exec(
+        select(Device).where(Device.apartment_id == apartment_id).order_by(Device.id.asc())
+    ).first()
+
+
 def queue_manual_open(
     payload: AdminManualOpenRequest,
     request: Request,
     session: Session,
     audit: ManagerAudit | None = None,
+    *,
+    expected_device_id: int | None = None,
 ) -> AdminManualOpenResponse:
     get_apartment_or_404(session, payload.apartment_id)
-    device = session.exec(
-        select(Device).where(Device.apartment_id == payload.apartment_id).order_by(Device.id.asc())
-    ).first()
+    device = get_manual_open_device(session, payload.apartment_id)
     if device is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    if expected_device_id is not None and device.id != expected_device_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The door has changed. Refresh the page before opening.",
+        )
 
     if device.update_status in {"queued", "downloading", "rebooting"}:
         raise HTTPException(status_code=409, detail="Device firmware update in progress")

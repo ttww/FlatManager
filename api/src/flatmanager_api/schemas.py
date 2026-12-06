@@ -71,6 +71,7 @@ class AdminDeviceSummaryResponse(BaseModel):
     firmware_target: str | None = None
     firmware_config_id: str | None = None
     firmware_seen_at: datetime | None = None
+    wifi_ssid: str | None = None
     update_release_id: int | None = None
     update_status: str | None = None
     update_error: str | None = None

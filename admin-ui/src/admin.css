@@ -184,6 +184,15 @@
   cursor: default;
 }
 
+.manager-portal {
+  margin-top: 18px;
+}
+
+.manager-portal a {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .device-form {
   display: flex;
   gap: 10px;

@@ -95,6 +95,10 @@ Fill in at least:
 - `FM_DEVICE_TOKEN`
 - `FM_OTA_PASSWORD`
 
+Up to three Wi-Fi networks can be configured. Firmware reports the connected SSID
+alongside its version; the admin Devices page shows the last reported SSID, which
+may be outdated while a device is offline. Older firmware reports no SSID.
+
 ## TLS and CA handling
 
 ESP32-S2 uses `include/root_ca.h` with CA validation (`setCACert`).
