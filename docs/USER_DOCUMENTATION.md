@@ -53,11 +53,14 @@ The **Apartments** page is where you create apartments, assign timezones, and ge
 3. Click **Create Code**.
 4. Confirm the new row appears in the code table.
 
+Newly created codes are shown in the table only until the page is reloaded. Existing codes cannot be recovered because only one-way hashes are stored. Use **Edit** to change the validity window, use limit, booking reference, or guest name.
+
 ![Admin Access Codes](./screenshots/admin-02-codes.png)
 
 Tips:
 - Use a future **Valid Until** time.
-- If guest access is denied, check if the code is active and in validity range.
+- The status reflects whether the code is currently usable, including its validity window and remaining uses.
+- If guest access is denied, check the code's status and validity range.
 
 ### 1.4 Manage Devices
 

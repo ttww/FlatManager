@@ -16,18 +16,66 @@ const initialForm: AccessCodeForm = {
   guest_name: "",
 };
 
+type AccessCodeEditForm = Pick<
+  AccessCodeForm,
+  "valid_from" | "valid_until" | "max_uses" | "booking_reference" | "guest_name"
+>;
+
 type CodesPageProps = {
   timezoneDisplayMode: TimezoneDisplayMode;
   browserTimezone: string;
 };
 
+function dateTimeLocalValue(input: string, timezone: string): string {
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(input);
+  const date = new Date(hasTimezone ? input : `${input}Z`);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((value) => value.type === type)?.value ?? "";
+
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
+function accessCodeStatus(
+  code: AccessCodeSummary,
+  now: number,
+): "inactive" | "upcoming" | "expired" | "used up" | "active" {
+  if (!code.active) return "inactive";
+
+  const timestamp = (input: string) => {
+    const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(input);
+    return Date.parse(hasTimezone ? input : `${input}Z`);
+  };
+  const validFrom = timestamp(code.valid_from);
+  const validUntil = timestamp(code.valid_until);
+  if (now < validFrom) return "upcoming";
+  if (now > validUntil) return "expired";
+  if (code.used_count >= code.max_uses) return "used up";
+  return "active";
+}
+
 export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPageProps) {
   const [form, setForm] = useState<AccessCodeForm>(initialForm);
   const [codes, setCodes] = useState<AccessCodeSummary[]>([]);
+  const [recentCodes, setRecentCodes] = useState<Record<number, string>>({});
   const [apartmentIds, setApartmentIds] = useState<string[]>([]);
   const [apartmentTimezone, setApartmentTimezone] = useState("UTC");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(0);
+  const [editingCodeId, setEditingCodeId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<AccessCodeEditForm | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadCodes = async () => {
     try {
@@ -40,8 +88,10 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
 
   useEffect(() => {
     const timerId = window.setTimeout(() => {
+      setNow(Date.now());
       void loadCodes();
     }, 0);
+    const clockId = window.setInterval(() => setNow(Date.now()), 60_000);
     void (async () => {
       try {
         const apartments = await api.listApartmentTimezones(getAdminToken());
@@ -52,6 +102,7 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     })();
     return () => {
       window.clearTimeout(timerId);
+      window.clearInterval(clockId);
     };
   }, []);
 
@@ -90,7 +141,8 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
         input_timezone: normalizedTimezone,
       };
 
-      await api.createAccessCode(getAdminToken(), payload);
+      const createdCode = await api.createAccessCode(getAdminToken(), payload);
+      setRecentCodes((current) => ({ ...current, [createdCode.id]: form.code }));
       setResult("Access code created successfully.");
       setForm(initialForm);
       setApartmentTimezone("UTC");
@@ -118,10 +170,66 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     setResult("");
     try {
       await api.deleteAccessCode(getAdminToken(), codeId);
+      setRecentCodes((current) => {
+        const next = { ...current };
+        delete next[codeId];
+        return next;
+      });
       await loadCodes();
     } catch (error) {
       setResult(error instanceof Error ? error.message : "Delete failed.");
     }
+  };
+
+  const onEdit = (code: AccessCodeSummary) => {
+    setEditingCodeId(code.id);
+    setEditForm({
+      valid_from: dateTimeLocalValue(code.valid_from, code.apartment_timezone),
+      valid_until: dateTimeLocalValue(code.valid_until, code.apartment_timezone),
+      max_uses: code.max_uses,
+      booking_reference: code.booking_reference ?? "",
+      guest_name: code.guest_name ?? "",
+    });
+    setResult("");
+  };
+
+  const onSaveEdit = async (code: AccessCodeSummary) => {
+    if (!editForm) return;
+    if (!editForm.valid_from || !editForm.valid_until) {
+      setResult("Both validity dates are required.");
+      return;
+    }
+    if (editForm.valid_until <= editForm.valid_from) {
+      setResult("Valid Until must be later than Valid From.");
+      return;
+    }
+    if (editForm.max_uses < Math.max(1, code.used_count) || editForm.max_uses > 10_000) {
+      setResult(`Max Uses must be at least ${Math.max(1, code.used_count)} and no more than 10,000.`);
+      return;
+    }
+
+    setSavingEdit(true);
+    setResult("");
+    try {
+      await api.updateAccessCode(getAdminToken(), code.id, {
+        ...editForm,
+        input_timezone: code.apartment_timezone,
+      });
+      setEditingCodeId(null);
+      setEditForm(null);
+      setResult("Access code updated successfully.");
+      await loadCodes();
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : "Update failed.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const cancelEdit = () => {
+    setEditingCodeId(null);
+    setEditForm(null);
+    setResult("");
   };
 
   const displayTimezone = (apartmentTimezone: string) =>
@@ -183,6 +291,8 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
           Valid From
           <input
             type="datetime-local"
+            lang="de-DE"
+            step={60}
             value={form.valid_from}
             onChange={(event) => setForm((prev) => ({ ...prev, valid_from: event.target.value }))}
             required
@@ -193,6 +303,8 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
           Valid Until
           <input
             type="datetime-local"
+            lang="de-DE"
+            step={60}
             value={form.valid_until}
             onChange={(event) => setForm((prev) => ({ ...prev, valid_until: event.target.value }))}
             required
@@ -246,6 +358,7 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
             <tr>
               <th>ID</th>
               <th>Apartment</th>
+              <th>Code</th>
               <th>Status</th>
               <th>Uses</th>
               <th>Valid From</th>
@@ -256,40 +369,122 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
             </tr>
           </thead>
           <tbody>
-            {codes.map((code) => (
-              <tr key={code.id}>
-                <td>{code.id}</td>
-                <td>{code.apartment_id}</td>
-                <td>
-                  <span className={`status-pill ${statusClass(code.active ? "online" : "failed")}`}>
-                    {code.active ? "active" : "inactive"}
-                  </span>
-                </td>
-                <td>{code.used_count}/{code.max_uses}</td>
-                <td>{formatDateTime(code.valid_from, displayTimezone(code.apartment_timezone))}</td>
-                <td>{formatDateTime(code.valid_until, displayTimezone(code.apartment_timezone))}</td>
-                <td>{code.booking_reference ?? "-"}</td>
-                <td>{code.guest_name ?? "-"}</td>
-                <td>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      onClick={() => void onDeactivate(code.id)}
-                      disabled={!code.active}
-                    >
-                      Deactivate
-                    </button>
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => void onDelete(code.id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+            {codes.map((code) => {
+              const isEditing = editingCodeId === code.id && editForm !== null;
+              const status = accessCodeStatus(code, now);
+              const statusType = status === "active" ? "online" : status === "upcoming" ? "pending" : "failed";
+              return (
+                <tr key={code.id}>
+                  <td>{code.id}</td>
+                  <td>{code.apartment_id}</td>
+                  <td title={
+                    recentCodes[code.id]
+                      ? "Visible only until this page is reloaded."
+                      : "This code was stored as a one-way hash and cannot be recovered."
+                  }>
+                    <code>{recentCodes[code.id] ?? "Unavailable"}</code>
+                  </td>
+                  <td>
+                    <span className={`status-pill ${statusClass(statusType)}`}>
+                      {status}
+                    </span>
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        min={Math.max(1, code.used_count)}
+                        max={10_000}
+                        aria-label="Max Uses"
+                        value={editForm.max_uses}
+                        onChange={(event) =>
+                          setEditForm({
+                            ...editForm,
+                            max_uses: Number.parseInt(event.target.value, 10) || 0,
+                          })
+                        }
+                        required
+                      />
+                    ) : `${code.used_count}/${code.max_uses}`}
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="datetime-local"
+                        lang="de-DE"
+                        step={60}
+                        aria-label="Valid From"
+                        value={editForm.valid_from}
+                        onChange={(event) => setEditForm({ ...editForm, valid_from: event.target.value })}
+                        required
+                      />
+                    ) : formatDateTime(code.valid_from, displayTimezone(code.apartment_timezone))}
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="datetime-local"
+                        lang="de-DE"
+                        step={60}
+                        aria-label="Valid Until"
+                        value={editForm.valid_until}
+                        onChange={(event) => setEditForm({ ...editForm, valid_until: event.target.value })}
+                        required
+                      />
+                    ) : formatDateTime(code.valid_until, displayTimezone(code.apartment_timezone))}
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        aria-label="Booking Reference"
+                        value={editForm.booking_reference ?? ""}
+                        onChange={(event) => setEditForm({ ...editForm, booking_reference: event.target.value })}
+                      />
+                    ) : code.booking_reference ?? "-"}
+                  </td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        aria-label="Guest Name"
+                        value={editForm.guest_name ?? ""}
+                        onChange={(event) => setEditForm({ ...editForm, guest_name: event.target.value })}
+                      />
+                    ) : code.guest_name ?? "-"}
+                  </td>
+                  <td>
+                    <div className="row-actions">
+                      {isEditing ? (
+                        <>
+                          <button type="button" onClick={() => void onSaveEdit(code)} disabled={savingEdit}>
+                            {savingEdit ? "Saving..." : "Save"}
+                          </button>
+                          <button type="button" onClick={cancelEdit} disabled={savingEdit}>Cancel</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" onClick={() => onEdit(code)}>Edit</button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeactivate(code.id)}
+                            disabled={!code.active}
+                          >
+                            Deactivate
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => void onDelete(code.id)}
+                        disabled={isEditing}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
