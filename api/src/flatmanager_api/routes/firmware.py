@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -46,6 +46,8 @@ class FirmwareReport(BaseModel):
     build_id: str = Field(min_length=1, max_length=100)
     target: str = Field(min_length=1, max_length=64)
     config_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    application_type: Literal["door-opener", "controller", "wifi-watcher"] | None = None
+    wifi_ip: IPvAnyAddress | None = None
     wifi_ssid: str | None = Field(default=None, min_length=1, max_length=32)
     release_id: int | None = None
     status: Literal["idle", "downloading", "rebooting", "failed"] = "idle"
@@ -186,6 +188,8 @@ def report_firmware(
     device.firmware_target = payload.target
     device.firmware_config_id = payload.config_id
     device.firmware_seen_at = utc_now()
+    device.application_type = payload.application_type
+    device.wifi_ip = str(payload.wifi_ip) if payload.wifi_ip is not None else None
     device.wifi_ssid = payload.wifi_ssid
     release = (
         session.get(FirmwareRelease, device.update_release_id) if device.update_release_id else None

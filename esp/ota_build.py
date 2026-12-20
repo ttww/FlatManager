@@ -27,7 +27,13 @@ for path in secret_paths:
         break
 if not token:
     raise RuntimeError("Cannot determine device binding for OTA build")
+application_type = env.GetProjectOption(
+    "custom_application_type", env.GetProjectConfig().get("common", "application_type")
+)
+if application_type not in {"door-opener", "controller"}:
+    raise RuntimeError("Unsupported application type")
 meta = {
+    "application_type": application_type,
     "version": os.environ.get(
         "FM_FIRMWARE_VERSION", env.GetProjectConfig().get("common", "firmware_version")
     ),

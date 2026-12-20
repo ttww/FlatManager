@@ -46,12 +46,40 @@ export type FirmwareRelease = {
   created_at: string;
 };
 
+export type WifiHost = {
+  ip: string;
+  mac: string | null;
+  dns_name: string | null;
+  evidence: "icmp" | "new_arp_entry" | "arp_cache_only";
+};
+
+export type WifiScan = {
+  id: number;
+  received_at: string;
+  report: {
+    boot_id: string;
+    scan_id: number;
+    local_ip: string;
+    subnet_mask: string;
+    gateway: string;
+    wifi_ssid: string;
+    complete: boolean;
+    truncated: boolean;
+    probed: number;
+    probe_errors: number;
+    duration_ms: number;
+    hosts: WifiHost[];
+  };
+};
+
 export type AdminDevice = {
   firmware_version: string | null;
   firmware_build: string | null;
   firmware_target: string | null;
   firmware_config_id: string | null;
   firmware_seen_at: string | null;
+  application_type: "door-opener" | "controller" | "wifi-watcher" | null;
+  wifi_ip: string | null;
   wifi_ssid: string | null;
   update_release_id: number | null;
   update_status: string | null;

@@ -13,6 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ManagersPage } from "./pages/ManagersPage";
 import { LogsPage } from "./pages/LogsPage";
 import { SupportPage } from "./pages/SupportPage";
+import { WifiWatcherPage } from "./pages/WifiWatcherPage";
 
 const TIMEZONE_DISPLAY_MODE_KEY = "admin-timezone-display-mode";
 
@@ -103,6 +104,7 @@ function App() {
             element={<LogsPage timezoneDisplayMode={timezoneDisplayMode} browserTimezone={browserTimezone} />}
           />
           <Route path="/support" element={<SupportPage />} />
+          <Route path="/wifi-watcher" element={<WifiWatcherPage timezoneDisplayMode={timezoneDisplayMode} browserTimezone={browserTimezone} />} />
         </Route>
       </Route>
 

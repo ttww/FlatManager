@@ -8,6 +8,13 @@
 #error "FM_DEVICE_NAME is not defined. Define it in secret.h"
 #endif
 
+#ifndef FM_WIFI_SSID_0
+#define FM_WIFI_SSID_0 ""
+#endif
+#ifndef FM_WIFI_PASSWORD_0
+#define FM_WIFI_PASSWORD_0 ""
+#endif
+
 #ifndef FM_WIFI_SSID_1
 #error "FM_WIFI_SSID_1 is not defined. Define it in secrets.h"
 #endif
@@ -28,6 +35,13 @@
 #endif
 #ifndef FM_WIFI_PASSWORD_3
 #define FM_WIFI_PASSWORD_3 ""
+#endif
+
+#ifndef FM_WIFI_SSID_4
+#define FM_WIFI_SSID_4 ""
+#endif
+#ifndef FM_WIFI_PASSWORD_4
+#define FM_WIFI_PASSWORD_4 ""
 #endif
 
 #ifndef FM_API_BASE_URL
@@ -119,11 +133,13 @@ namespace cfg
     };
 
     static constexpr WifiNetwork kWifiNetworks[] = {
+        {FM_WIFI_SSID_0, FM_WIFI_PASSWORD_0},
         {FM_WIFI_SSID_1, FM_WIFI_PASSWORD_1},
         {FM_WIFI_SSID_2, FM_WIFI_PASSWORD_2},
         {FM_WIFI_SSID_3, FM_WIFI_PASSWORD_3},
+        {FM_WIFI_SSID_4, FM_WIFI_PASSWORD_4},
     };
-    static constexpr uint8_t kWifiNetworkCount = 3;
+    static constexpr uint8_t kWifiNetworkCount = sizeof(kWifiNetworks) / sizeof(kWifiNetworks[0]);
     static constexpr const char *kDeviceToken = FM_DEVICE_TOKEN;
 
     static constexpr const char *kWaitCommandPath = FM_WAIT_COMMAND_PATH;

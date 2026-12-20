@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from .settings import settings
@@ -119,6 +120,8 @@ class Device(SQLModel, table=True):
     firmware_target: str | None = None
     firmware_config_id: str | None = None
     firmware_seen_at: datetime | None = None
+    application_type: str | None = Field(default=None, max_length=32)
+    wifi_ip: str | None = Field(default=None, max_length=45)
     wifi_ssid: str | None = Field(default=None, max_length=32)
     update_release_id: int | None = None
     update_status: str | None = None
@@ -128,6 +131,20 @@ class Device(SQLModel, table=True):
     online_status: str | None = Field(default=None, max_length=32)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class WifiScan(SQLModel, table=True):
+    __tablename__ = "wifi_scans"
+    __table_args__ = (
+        UniqueConstraint("device_id", "boot_id", "scan_id", name="uq_wifi_scan_identity"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    device_id: int = Field(foreign_key="devices.id", index=True)
+    boot_id: str = Field(max_length=32)
+    scan_id: int
+    received_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    report_json: str = Field(sa_type=Text)
 
 
 class ChatGPTGuestGrant(SQLModel, table=True):

@@ -1,4 +1,5 @@
 import type {
+  WifiScan,
   FirmwareRelease,
   AccessCodeForm,
   AccessCodeSummary,
@@ -86,6 +87,9 @@ async function request<T>(
 }
 
 export const api = {
+  listWifiScans(token: string, deviceId: number, limit = 20) {
+    return request<WifiScan[]>(`/api/admin/devices/${deviceId}/wifi-scans?limit=${limit}`, token);
+  },
   listFirmware(token: string) {
     return request<FirmwareRelease[]>("/api/admin/firmware", token);
   },

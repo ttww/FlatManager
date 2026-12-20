@@ -50,6 +50,8 @@ namespace firmware_ota
         payload["build_id"] = FM_OTA_BUILD_ID;
         payload["target"] = FM_OTA_TARGET;
         payload["config_id"] = FM_OTA_CONFIG_ID;
+        payload["application_type"] = FM_OTA_APPLICATION_TYPE;
+        payload["wifi_ip"] = WiFi.localIP().toString();
         const String ssid = WiFi.SSID();
         if (ssid.length()) payload["wifi_ssid"] = ssid;
         payload["status"] = state;

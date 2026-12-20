@@ -4,3 +4,7 @@ include/secrets_test_device.h
 
 keys/
 include/ota_build.h
+
+M64.wifi.txt
+include/secrets_local_device.h
+*.wifi.txt

@@ -296,3 +296,21 @@ Both files represent the same v3 design suitable for compact mounting on standar
 - Admin UI: `http://localhost:7979`
 - Guest UI: `http://localhost:8081`
 - API base: `http://localhost:8000`
+
+
+## Wi-Fi Watcher
+
+Open **Admin > Wi-Fi Watcher** to inspect reports from devices running the
+`wifi-watcher` application. Select a controller, choose the latest scan or a
+historical snapshot, and search for an IP, DNS name, or MAC address. The view
+refreshes automatically and retains access to the latest 100 reports per controller.
+
+Each snapshot shows its Wi-Fi network, gateway, receipt time, probe count,
+duration, and completion state. Ping replies and newly observed ARP entries are
+fresh evidence. Cache-only entries do not prove that a device is still present.
+MACs and DNS names may be unknown. Multiple addresses can belong to one physical
+device. Last-confirmed values use server report times within the same network;
+they do not establish device identity when no MAC is available.
+
+Partial or old snapshots are marked explicitly. Missing-device alerts are not
+active yet. Local test scans are not a watchlist for the later Luna installation.

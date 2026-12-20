@@ -72,15 +72,11 @@ def test_firmware_reports_last_wifi_ssid_and_accepts_older_firmware(ota):
     endpoint = "/api/device/firmware"
 
     assert client.post(endpoint, json={**report, "wifi_ssid": "First Wi-Fi"}).status_code == 401
-    response = client.post(
-        endpoint, headers=device, json={**report, "wifi_ssid": "First Wi-Fi"}
-    )
+    response = client.post(endpoint, headers=device, json={**report, "wifi_ssid": "First Wi-Fi"})
     assert response.status_code == 200
     assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] == "First Wi-Fi"
 
-    response = client.post(
-        endpoint, headers=device, json={**report, "wifi_ssid": "Second Wi-Fi"}
-    )
+    response = client.post(endpoint, headers=device, json={**report, "wifi_ssid": "Second Wi-Fi"})
     assert response.status_code == 200
     assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ssid"] == "Second Wi-Fi"
     response = client.post(endpoint, headers=device, json={**report, "wifi_ssid": "x" * 33})
@@ -195,3 +191,34 @@ def test_queued_update_can_be_cancelled(ota):
     assert client.post("/api/device/firmware", headers=device, json=report).json()["update"] is None
     summary = client.get("/api/admin/devices", headers=admin).json()[0]
     assert summary["update_status"] == "cancelled"
+
+
+@pytest.mark.parametrize("application_type", ["door-opener", "controller", "wifi-watcher"])
+def test_application_type_and_local_ip_reporting(ota, application_type):
+    client, _, admin, device, report, _, _ = ota
+    endpoint = "/api/device/firmware"
+    payload = {**report, "application_type": application_type, "wifi_ip": "192.168.0.129"}
+    assert client.post(endpoint, json=payload).status_code == 401
+    assert client.post(endpoint, headers=device, json=payload).status_code == 200
+    summary = client.get("/api/admin/devices", headers=admin).json()[0]
+    assert summary["application_type"] == application_type
+    assert summary["wifi_ip"] == "192.168.0.129"
+    assert summary["last_ip"] is None
+
+    for invalid in [{"wifi_ip": "not-an-ip"}, {"application_type": "unknown-app"}]:
+        assert client.post(endpoint, headers=device, json={**payload, **invalid}).status_code == 422
+    summary = client.get("/api/admin/devices", headers=admin).json()[0]
+    assert summary["wifi_ip"] == "192.168.0.129"
+    assert summary["application_type"] == application_type
+
+    assert (
+        client.post(
+            endpoint, headers=device, json={**payload, "wifi_ip": "192.168.1.50"}
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/admin/devices", headers=admin).json()[0]["wifi_ip"] == "192.168.1.50"
+    assert client.post(endpoint, headers=device, json=report).status_code == 200
+    summary = client.get("/api/admin/devices", headers=admin).json()[0]
+    assert summary["application_type"] is None
+    assert summary["wifi_ip"] is None

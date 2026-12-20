@@ -95,8 +95,9 @@ Fill in at least:
 - `FM_DEVICE_TOKEN`
 - `FM_OTA_PASSWORD`
 
-Up to three Wi-Fi networks can be configured. Firmware reports the connected SSID
-alongside its version; the admin Devices page shows the last reported SSID, which
+Up to five Wi-Fi networks can be configured. Firmware reports the connected SSID
+alongside its version, application type, and local Wi-Fi IP. The admin Devices
+page shows these last reported values, which
 may be outdated while a device is offline. Older firmware reports no SSID.
 
 ## TLS and CA handling
@@ -157,3 +158,19 @@ managed server updates. Door control is temporarily unavailable during an update
 
 See [OTA.md](OTA.md) for signing-key backup, recovery, security and bootloader rollback
 requirements.
+
+## Local Wi-Fi watcher project
+
+The local D1 Mini ESP32 (device `esp_wroom`, apartment `ESP-WROOM-Local`)
+has moved to [`../esp-wifi-watcher/`](../esp-wifi-watcher/README.md).
+Build its firmware there. This project retains only the S2 and C6 door-opener targets.
+
+The door-opener application type is `door-opener`. Firmware reports its type
+and local address as `application_type` and `wifi_ip`. Older firmware may omit
+these fields and is displayed as unknown. OTA compatibility checks are unchanged.
+
+The optional priority slot `FM_WIFI_SSID_0` / `FM_WIFI_PASSWORD_0` is tried before
+slots 1–4. Local deployment configuration uses `Luna-Intern` in slot 0. Existing
+slots retain their previous order. Changing these files affects future builds;
+it does not update installed devices automatically. WLAN source files (`*.wifi.txt`)
+and populated secret headers are excluded from Git.

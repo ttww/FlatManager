@@ -1,0 +1,7 @@
+.pio/
+keys/
+include/secrets.h
+include/ota_build.h
+compile_commands.json
+logs/
+include/secrets_c6_device.h

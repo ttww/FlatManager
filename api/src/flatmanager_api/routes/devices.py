@@ -1,6 +1,7 @@
 # ruff: noqa: F403,F405
 from fastapi import APIRouter
 
+from ..models import WifiScan
 from .deps import *
 
 router = APIRouter(prefix="/api")
@@ -150,6 +151,8 @@ def admin_delete_device(
     if device is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
 
+    for scan in session.exec(select(WifiScan).where(WifiScan.device_id == device_id)).all():
+        session.delete(scan)
     session.delete(device)
     session.commit()
 

@@ -7,6 +7,7 @@ const links = [
   { to: "/codes", label: "Access Codes" },
   { to: "/managers", label: "Managers" },
   { to: "/devices", label: "Devices" },
+  { to: "/wifi-watcher", label: "Wi-Fi Watcher" },
   { to: "/commands", label: "Commands" },
   { to: "/logs", label: "Access Logs" },
   { to: "/support", label: "Support" },
