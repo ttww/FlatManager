@@ -19,3 +19,21 @@ td, th { text-align: left; padding: .55rem; border-bottom: 1px solid #e4e9e5; }
 .login { max-width: 480px; margin: 12vh auto; }
 .login form { display: grid; grid-template-columns: 1fr; }
 @media (max-width: 600px) { main { padding: .8rem; } header { align-items: flex-start; flex-direction: column; } }
+
+.code-form, .validity-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+}
+.code-form input, .code-form label { min-width: 0; }
+.validity-range, .code-form .actions { grid-column: 1 / -1; }
+.validity-range > div {
+  display: grid;
+  gap: .3rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.validity-range label { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .code-form, .validity-range > div { grid-template-columns: minmax(0, 1fr); }
+  .validity-range input { font-size: .9rem; padding: .5rem .2rem; }
+}

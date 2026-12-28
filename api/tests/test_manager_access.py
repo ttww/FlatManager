@@ -156,6 +156,14 @@ def test_manager_isolation_and_key_lifecycle(tmp_path):
         client.delete(f"/api/manager/access-codes/{other['id']}", headers=bearer).status_code == 404
     )
     own_id = own.json()["id"]
+    replaced = client.patch(
+        f"/api/manager/access-codes/{own_id}", headers=bearer, json={"code": "001234"}
+    )
+    assert replaced.status_code == 200
+    assert "code" not in replaced.json() and "code_hash" not in replaced.json()
+    assert client.post(
+        "/api/manager/access-codes", headers=bearer, json={**code, "code": "001234"}
+    ).status_code == 409
     assert (
         client.patch(
             f"/api/manager/access-codes/{own_id}", headers=bearer, json={"max_uses": 5}

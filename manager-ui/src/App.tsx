@@ -61,7 +61,7 @@ export default function App() {
   const [createdCode, setCreatedCode] = useState("");
   const [codes, setCodes] = useState<Code[]>([]);
   const [form, setForm] = useState<Form>(empty);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [editing, setEditing] = useState<Code | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,22 +101,39 @@ export default function App() {
       await loadCodes();
     });
   };
-  const save = (event: FormEvent) => {
+  const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const element = event.currentTarget;
+    const data = new FormData(element);
+    const dateTime = (field: string) => `${data.get(field)}T${data.get(field + "_time")}`;
     void run(async () => {
-      const start = new Date(form.valid_from);
-      const end = new Date(form.valid_until);
-      if (end <= start) throw new Error("Valid until must be after valid from.");
+      const start = dateTime("valid_from");
+      const end = dateTime("valid_until");
       const payload = {
-        valid_from: start.toISOString(), valid_until: end.toISOString(), max_uses: form.max_uses,
+        valid_from: new Date(start).toISOString(), valid_until: new Date(end).toISOString(),
+        max_uses: form.max_uses,
         booking_reference: form.booking_reference || null, guest_name: form.guest_name || null,
       };
+      const startChanged = start !== form.valid_from;
+      const endChanged = end !== form.valid_until;
+      if ((startChanged || endChanged) && payload.valid_until <= payload.valid_from) {
+        throw new Error("Valid until must be after valid from.");
+      }
       if (editing === null) {
         await request("/access-codes", "POST", { ...payload, code: form.code });
-        setCreatedCode(form.code);
       } else {
-        await request(`/access-codes/${editing}`, "PATCH", payload);
+        const changes: Partial<typeof payload> & { code?: string } = {};
+        if (form.code) changes.code = form.code;
+        if (startChanged) changes.valid_from = payload.valid_from;
+        if (endChanged) changes.valid_until = payload.valid_until;
+        if (form.max_uses !== editing.max_uses) changes.max_uses = form.max_uses;
+        for (const field of ["guest_name", "booking_reference"] as const) {
+          if (form[field] !== (editing[field] ?? "")) changes[field] = payload[field];
+        }
+        await request(`/access-codes/${editing.id}`, "PATCH", changes);
       }
+      if (form.code) setCreatedCode(form.code);
+      element.reset();
       setForm(empty);
       setEditing(null);
       await loadCodes();
@@ -124,7 +141,8 @@ export default function App() {
     });
   };
   const edit = (code: Code) => {
-    setEditing(code.id);
+    setCreatedCode("");
+    setEditing(code);
     setForm({
       code: "", valid_from: localInput(code.valid_from), valid_until: localInput(code.valid_until),
       max_uses: code.max_uses, booking_reference: code.booking_reference ?? "", guest_name: code.guest_name ?? "",
@@ -153,7 +171,13 @@ export default function App() {
   return <main>
     <header><div><h1>{manager.apartment_id}</h1><p>Manager: {manager.name}</p></div>
       <button className="secondary" onClick={() => void run(async () => {
-        await request("/logout", "POST"); setManager(null); setCodes([]); setCommand(null); setCreatedCode("");
+        await request("/logout", "POST");
+        setManager(null);
+        setCodes([]);
+        setCommand(null);
+        setCreatedCode("");
+        setEditing(null);
+        setForm(empty);
       })}>Sign out</button></header>
     {error && <p className="notice error" role="alert">{error}</p>}
     {message && <p className="notice" role="status">{message}</p>}
@@ -173,14 +197,26 @@ export default function App() {
         })}>Refresh command status</button>}
       </div>
     </section>
-    <section><h2>{editing === null ? "Create door code" : `Edit code #${editing}`}</h2>
+    <section><h2>{editing === null ? "Create door code" : `Edit code #${editing.id}`}</h2>
       <p>Times use your browser's local timezone.</p>
-      <form onSubmit={save}>
-        {editing === null && <label>Numeric code<input inputMode="numeric" pattern="[0-9]{4,12}" value={form.code}
-          onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>}
-        <label>Valid from<input type="datetime-local" value={form.valid_from} onChange={(e) => setForm({ ...form, valid_from: e.target.value })} required /></label>
-        <label>Valid until<input type="datetime-local" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} required /></label>
+      <form className="code-form" key={editing?.id ?? "new"} onSubmit={save}>
+        <label>{editing ? "New numeric code (optional)" : "Numeric code"}
+          <input autoFocus={!!editing} inputMode="numeric" pattern="[0-9]{4,12}" autoComplete="off" value={form.code}
+            placeholder={editing ? "Leave blank to keep current code" : "4 to 12 digits"}
+            onChange={(e) => setForm({ ...form, code: e.target.value })} required={!editing} />
+        </label>
         <label>Maximum uses<input type="number" min="1" max="10000" value={form.max_uses} onChange={(e) => setForm({ ...form, max_uses: Number(e.target.value) })} required /></label>
+        <div className="validity-range">
+          {(["valid_from", "valid_until"] as const).map((field) => {
+            const label = field === "valid_from" ? "Valid from" : "Valid until";
+            const [date, time] = form[field].split("T");
+            return <div key={field}>
+              <label htmlFor={field}>{label}</label>
+              <input id={field} type="date" name={field} defaultValue={date} required />
+              <input aria-label={`${label} time`} type="time" name={`${field}_time`} defaultValue={time} required />
+            </div>;
+          })}
+        </div>
         <label>Booking reference<input value={form.booking_reference} onChange={(e) => setForm({ ...form, booking_reference: e.target.value })} /></label>
         <label>Guest name<input value={form.guest_name} onChange={(e) => setForm({ ...form, guest_name: e.target.value })} /></label>
         <div className="actions"><button disabled={busy}>Save</button>
@@ -195,7 +231,7 @@ export default function App() {
         <td>{apiDate(code.valid_from).toLocaleString()}</td><td>{apiDate(code.valid_until).toLocaleString()}</td>
         <td>{code.used_count}/{code.max_uses}</td><td>{code.booking_reference || "-"} / {code.guest_name || "-"}</td>
         <td><div className="actions">
-          <button className="secondary" type="button" onClick={() => edit(code)}>Edit</button>
+          <button className="secondary" type="button" disabled={busy || editing?.id === code.id} onClick={() => edit(code)}>Edit</button>
           <button className="secondary" disabled={!code.active || busy} type="button" onClick={() => void run(async () => {
             await request(`/access-codes/${code.id}/deactivate`, "POST"); await loadCodes(); setMessage("Code deactivated.");
           })}>Deactivate</button>

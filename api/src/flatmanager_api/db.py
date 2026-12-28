@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 from functools import lru_cache
 from pathlib import Path
 
+from fastapi import Request
 from sqlalchemy import inspect, text
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -127,9 +128,12 @@ def _ensure_schema_compatibility(engine) -> None:
             )
 
 
-async def get_session() -> AsyncGenerator[Session, None]:
+async def get_session(request: Request) -> AsyncGenerator[Session, None]:
     session = Session(get_engine())
     try:
+        monitor = getattr(request.app.state, "monitor", None)
+        if monitor is not None:
+            monitor.observe(session)
         yield session
     finally:
         try:

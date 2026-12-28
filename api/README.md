@@ -56,6 +56,7 @@ The API intentionally uses SQLite for the current FlatManager workload.
   management, manual open and command status. Integrations may authenticate with
   a manager key as `Authorization: Bearer <key>`.
 - GET /health
+- GET /api/admin/dashboard (see [monitoring](../monitor/README.md#admin-dashboard))
 - GET /api/admin/apartments
 - GET /api/admin/apartments/{apartment_id}
 - POST /api/admin/apartments
@@ -106,6 +107,8 @@ when access is disabled, removed or the key is recreated. See the
   - `address_line1`, `address_line2`, `postal_code`, `city`, `country_code`
   - `latitude`, `longitude`
 - Guest background can be selected from apartment gallery images.
+- Admin gallery image files require the `X-Admin-Token` header; query-string
+  tokens are not accepted. Image responses use `Cache-Control: no-store`.
 - Gallery images are validated as JPG/PNG/WEBP and limited by:
   - `GUEST_BACKGROUND_MAX_BYTES`
   - `APARTMENT_GALLERY_MAX_IMAGES`

@@ -745,7 +745,15 @@ def test_admin_can_manage_apartment_gallery_images(tmp_path: Path) -> None:
         image_file_url,
         params={"admin_token": settings.admin_token},
     )
-    assert media_query_response.status_code == 200
+    assert media_query_response.status_code == 401
+
+    media_response = client.get(
+        image_file_url,
+        headers={"X-Admin-Token": settings.admin_token},
+    )
+    assert media_response.status_code == 200
+    assert media_response.content == b"png-bytes"
+    assert media_response.headers["cache-control"] == "no-store"
 
     set_bg_response = client.post(
         f"/api/admin/apartments/apartment-gallery/images/{image_id}/set-guest-background",

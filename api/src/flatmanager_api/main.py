@@ -3,11 +3,13 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import Session, select
 
-from . import models  # noqa: F401
-from .db import init_db
+from .db import get_engine, init_db
 from .device_queue import get_queue_manager
 from .logging_config import configure_logging
+from .models import Device
+from .monitor import Monitor
 from .routes import router as api_router
 from .settings import settings
 
@@ -17,11 +19,17 @@ configure_logging(settings.logging_timezone)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    monitor = Monitor()
+    _app.state.monitor = monitor
+    with Session(get_engine()) as session:
+        monitor.start(dict(session.exec(select(Device.id, Device.last_seen)).all()))
     try:
         yield
     finally:
         # Wake long-poll waiters so shutdown does not block on poll timeout.
         get_queue_manager().notify_all()
+        await monitor.close()
+        _app.state.monitor = None
 
 
 openapi_tags = [

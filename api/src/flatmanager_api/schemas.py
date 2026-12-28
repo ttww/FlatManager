@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -125,15 +126,15 @@ class AccessLogSummaryResponse(BaseModel):
     access_code_id: int | None
 
 
+NumericAccessCode = Annotated[
+    str,
+    Field(min_length=4, max_length=12, pattern=r"^[0-9]+$", examples=["123456"]),
+]
+
+
 class AdminAccessCodeCreateRequest(BaseModel):
     apartment_id: str = Field(min_length=1, max_length=100)
-    code: str = Field(
-        min_length=4,
-        max_length=12,
-        pattern=r"^\d+$",
-        description="Numeric access code (digits only).",
-        examples=["123456"],
-    )
+    code: NumericAccessCode
     valid_from: datetime
     valid_until: datetime
     input_timezone: str | None = Field(default=None, max_length=100)
@@ -143,6 +144,7 @@ class AdminAccessCodeCreateRequest(BaseModel):
 
 
 class AdminAccessCodeUpdateRequest(BaseModel):
+    code: NumericAccessCode | None = None
     valid_from: datetime | None = None
     valid_until: datetime | None = None
     input_timezone: str | None = Field(default=None, max_length=100)

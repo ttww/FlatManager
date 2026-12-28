@@ -205,3 +205,35 @@ export type ManagerAudit = {
   created_at: string;
   command_status: string | null;
 };
+
+export type DashboardSnapshot = {
+  revision: string;
+  timestamp: string;
+  services: Record<"api" | "database" | "admin_ui" | "guest_ui" | "manager_ui", "online" | "offline" | "unknown">;
+  devices: {
+    id: number;
+    name: string;
+    apartment: string;
+    type: string | null;
+    state: "online" | "offline";
+    last_seen: string | null;
+    offline_since: string | null;
+  }[];
+  apartments: {
+    apartment: string;
+    timezone: string;
+    remaining_uses: number | null;
+    max_uses: number | null;
+    current_codes: number;
+    denied_today: number;
+    unconfirmed_today: number;
+    last_opened: string | null;
+  }[];
+  activity: {
+    id: number;
+    apartment: string;
+    timestamp: string;
+    kind: string;
+    source: string | null;
+  }[];
+};

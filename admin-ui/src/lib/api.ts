@@ -10,6 +10,7 @@ import type {
   ApartmentTimezone,
   ApartmentUpdatePayload,
   CommandSummary,
+  DashboardSnapshot,
   DeviceStatus,
   DeviceUpdatePayload,
   NewDeviceResponse,
@@ -43,11 +44,11 @@ function adminLoginPath(): string {
   return `${base}/login`;
 }
 
-async function request<T>(
+async function requestResponse(
   path: string,
   adminToken: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers ?? {});
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -79,6 +80,15 @@ async function request<T>(
     throw new Error(detail || `Request failed (${response.status})`);
   }
 
+  return response;
+}
+
+async function request<T>(
+  path: string,
+  adminToken: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await requestResponse(path, adminToken, options);
   if (response.status === 204) {
     return undefined as T;
   }
@@ -87,6 +97,10 @@ async function request<T>(
 }
 
 export const api = {
+  dashboard(token: string, since: string | undefined, signal: AbortSignal) {
+    const query = since ? `?since=${encodeURIComponent(since)}&timeout=60` : "";
+    return request<DashboardSnapshot>(`/api/admin/dashboard${query}`, token, { signal, cache: "no-store" });
+  },
   listWifiScans(token: string, deviceId: number, limit = 20) {
     return request<WifiScan[]>(`/api/admin/devices/${deviceId}/wifi-scans?limit=${limit}`, token);
   },
@@ -218,6 +232,15 @@ export const api = {
       `/api/admin/apartments/${encodeURIComponent(apartmentId)}/images`,
       adminToken,
     );
+  },
+
+  async getApartmentImage(adminToken: string, apartmentId: string, imageId: number, signal: AbortSignal) {
+    const response = await requestResponse(
+      `/api/admin/apartments/${encodeURIComponent(apartmentId)}/images/${imageId}/file`,
+      adminToken,
+      { signal, cache: "no-store" },
+    );
+    return response.blob();
   },
 
   uploadApartmentImage(adminToken: string, apartmentId: string, file: File) {

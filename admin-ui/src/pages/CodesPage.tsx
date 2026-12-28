@@ -1,10 +1,12 @@
 import type { FormEvent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { ValidityInput } from "../components/ValidityInput";
 import { api } from "../lib/api";
 import { formatDateTime, getDisplayTimezone, statusClass, type TimezoneDisplayMode } from "../lib/format";
 import { getAdminToken } from "../lib/session";
-import type { AccessCodeForm, AccessCodeSummary } from "../types";
+import { displayDateTime, validityWindow } from "../lib/validity";
+import type { AccessCodeForm, AccessCodeSummary, ApartmentTimezone } from "../types";
 
 const initialForm: AccessCodeForm = {
   apartment_id: "",
@@ -15,11 +17,6 @@ const initialForm: AccessCodeForm = {
   booking_reference: "",
   guest_name: "",
 };
-
-type AccessCodeEditForm = Pick<
-  AccessCodeForm,
-  "valid_from" | "valid_until" | "max_uses" | "booking_reference" | "guest_name"
->;
 
 type CodesPageProps = {
   timezoneDisplayMode: TimezoneDisplayMode;
@@ -68,14 +65,16 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
   const [form, setForm] = useState<AccessCodeForm>(initialForm);
   const [codes, setCodes] = useState<AccessCodeSummary[]>([]);
   const [recentCodes, setRecentCodes] = useState<Record<number, string>>({});
-  const [apartmentIds, setApartmentIds] = useState<string[]>([]);
-  const [apartmentTimezone, setApartmentTimezone] = useState("UTC");
+  const [apartments, setApartments] = useState<ApartmentTimezone[]>([]);
+  const [editing, setEditing] = useState<AccessCodeSummary | null>(null);
+  const draft = useRef(initialForm);
+  const codeInput = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(0);
-  const [editingCodeId, setEditingCodeId] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState<AccessCodeEditForm | null>(null);
-  const [savingEdit, setSavingEdit] = useState(false);
+
+  const apartmentTimezone = editing?.apartment_timezone ??
+    apartments.find((row) => row.apartment_id === form.apartment_id)?.timezone ?? "UTC";
 
   const loadCodes = async () => {
     try {
@@ -94,10 +93,9 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     const clockId = window.setInterval(() => setNow(Date.now()), 60_000);
     void (async () => {
       try {
-        const apartments = await api.listApartmentTimezones(getAdminToken());
-        setApartmentIds(apartments.map((row) => row.apartment_id));
+        setApartments(await api.listApartmentTimezones(getAdminToken()));
       } catch {
-        setApartmentIds([]);
+        setApartments([]);
       }
     })();
     return () => {
@@ -106,19 +104,27 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     };
   }, []);
 
-  const loadApartmentTimezone = async (apartmentId: string) => {
-    const normalizedApartmentId = apartmentId.trim();
-    if (!normalizedApartmentId) {
-      setApartmentTimezone("UTC");
-      return;
-    }
+  const onEdit = (code: AccessCodeSummary) => {
+    draft.current = form;
+    setEditing(code);
+    setForm({
+      apartment_id: code.apartment_id,
+      code: "",
+      valid_from: displayDateTime(dateTimeLocalValue(code.valid_from, code.apartment_timezone)),
+      valid_until: displayDateTime(dateTimeLocalValue(code.valid_until, code.apartment_timezone)),
+      max_uses: code.max_uses,
+      booking_reference: code.booking_reference ?? "",
+      guest_name: code.guest_name ?? "",
+    });
+    setResult("");
+    codeInput.current?.focus();
+    codeInput.current?.scrollIntoView({ block: "center" });
+  };
 
-    try {
-      const apartment = await api.getApartmentTimezone(getAdminToken(), normalizedApartmentId);
-      setApartmentTimezone(apartment.timezone);
-    } catch {
-      setApartmentTimezone("Apartment not found");
-    }
+  const finishEdit = () => {
+    setEditing(null);
+    setForm(draft.current);
+    draft.current = initialForm;
   };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -127,28 +133,42 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     setBusy(true);
 
     try {
-      const normalizedApartmentId = form.apartment_id.trim();
-      if (apartmentTimezone === "Apartment not found") {
-        setResult("Apartment not found. Create it on the Apartments page first.");
-        return;
+      if (editing) {
+        const changes: Partial<AccessCodeForm> = {};
+        if (form.code) changes.code = form.code;
+        if (form.max_uses !== editing.max_uses) changes.max_uses = form.max_uses;
+        for (const field of ["guest_name", "booking_reference"] as const) {
+          if (form[field] !== (editing[field] ?? "")) changes[field] = form[field];
+        }
+        // Keep the original timestamp precision and UTC offset for untouched dates.
+        const dateFields = ["valid_from", "valid_until"] as const;
+        const changedDates = dateFields.filter((field) =>
+          form[field] !== displayDateTime(dateTimeLocalValue(editing[field], apartmentTimezone))
+        );
+        if (changedDates.length) {
+          const dates = validityWindow(form);
+          for (const field of changedDates) changes[field] = dates[field];
+          changes.input_timezone = apartmentTimezone;
+        }
+        await api.updateAccessCode(getAdminToken(), editing.id, changes);
+        if (form.code) {
+          setRecentCodes((current) => ({ ...current, [editing.id]: form.code }));
+        }
+        finishEdit();
+        setResult("Access code updated successfully.");
+      } else {
+        const created = await api.createAccessCode(getAdminToken(), {
+          ...form,
+          ...validityWindow(form),
+          input_timezone: apartmentTimezone,
+        });
+        setRecentCodes((current) => ({ ...current, [created.id]: form.code }));
+        setForm(initialForm);
+        setResult("Access code created successfully.");
       }
-      const normalizedTimezone = apartmentTimezone.trim() || "UTC";
-      const payload: AccessCodeForm = {
-        ...form,
-        apartment_id: normalizedApartmentId,
-        valid_from: form.valid_from,
-        valid_until: form.valid_until,
-        input_timezone: normalizedTimezone,
-      };
-
-      const createdCode = await api.createAccessCode(getAdminToken(), payload);
-      setRecentCodes((current) => ({ ...current, [createdCode.id]: form.code }));
-      setResult("Access code created successfully.");
-      setForm(initialForm);
-      setApartmentTimezone("UTC");
       await loadCodes();
     } catch (error) {
-      setResult(`Create failed. ${error instanceof Error ? error.message : ""}`);
+      setResult(error instanceof Error ? error.message : "Save failed.");
     } finally {
       setBusy(false);
     }
@@ -181,84 +201,31 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
     }
   };
 
-  const onEdit = (code: AccessCodeSummary) => {
-    setEditingCodeId(code.id);
-    setEditForm({
-      valid_from: dateTimeLocalValue(code.valid_from, code.apartment_timezone),
-      valid_until: dateTimeLocalValue(code.valid_until, code.apartment_timezone),
-      max_uses: code.max_uses,
-      booking_reference: code.booking_reference ?? "",
-      guest_name: code.guest_name ?? "",
-    });
-    setResult("");
-  };
-
-  const onSaveEdit = async (code: AccessCodeSummary) => {
-    if (!editForm) return;
-    if (!editForm.valid_from || !editForm.valid_until) {
-      setResult("Both validity dates are required.");
-      return;
-    }
-    if (editForm.valid_until <= editForm.valid_from) {
-      setResult("Valid Until must be later than Valid From.");
-      return;
-    }
-    if (editForm.max_uses < Math.max(1, code.used_count) || editForm.max_uses > 10_000) {
-      setResult(`Max Uses must be at least ${Math.max(1, code.used_count)} and no more than 10,000.`);
-      return;
-    }
-
-    setSavingEdit(true);
-    setResult("");
-    try {
-      await api.updateAccessCode(getAdminToken(), code.id, {
-        ...editForm,
-        input_timezone: code.apartment_timezone,
-      });
-      setEditingCodeId(null);
-      setEditForm(null);
-      setResult("Access code updated successfully.");
-      await loadCodes();
-    } catch (error) {
-      setResult(error instanceof Error ? error.message : "Update failed.");
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
-  const cancelEdit = () => {
-    setEditingCodeId(null);
-    setEditForm(null);
-    setResult("");
-  };
-
   const displayTimezone = (apartmentTimezone: string) =>
     getDisplayTimezone(timezoneDisplayMode, apartmentTimezone, browserTimezone);
 
   return (
-    <section className="panel">
+    <section className="panel codes-panel">
       <header className="panel-header">
-        <h2>Access Codes</h2>
+        <h2>{editing ? `Edit Access Code #${editing.id}` : "Access Codes"}</h2>
         <p>Create and manage booking-linked codes with validity windows and usage limits.</p>
       </header>
 
-      <form className="grid-form" onSubmit={onSubmit}>
+      <form className="grid-form" onSubmit={onSubmit} onChange={() => setResult("")}>
         <label>
           Apartment
-          <select
-            value={form.apartment_id}
-            onChange={(event) => {
-              const value = event.target.value;
-              setForm((prev) => ({ ...prev, apartment_id: value }));
-              void loadApartmentTimezone(value);
-            }}
-            required
-          >
-            <option value="">— select apartment —</option>
-            {apartmentIds.map((id) => (
-              <option key={id} value={id}>{id}</option>
-            ))}
-          </select>
+          {editing ? <input value={editing.apartment_id} readOnly /> : (
+            <select
+              value={form.apartment_id}
+              onChange={(event) => setForm({ ...form, apartment_id: event.target.value })}
+              required
+            >
+              <option value="">— select apartment —</option>
+              {apartments.map(({ apartment_id }) => (
+                <option key={apartment_id} value={apartment_id}>{apartment_id}</option>
+              ))}
+            </select>
+          )}
         </label>
 
         <label>
@@ -271,43 +238,17 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
         </label>
 
         <label>
-          Numeric Code
+          {editing ? "New Numeric Code (optional)" : "Numeric Code"}
           <input
+            ref={codeInput}
+            autoComplete="off"
             value={form.code}
-            onChange={(event) =>
-              setForm((prev) => ({
-                ...prev,
-                code: event.target.value.replace(/\D+/g, ""),
-              }))
-            }
+            onChange={(event) => setForm({ ...form, code: event.target.value })}
             inputMode="numeric"
-            pattern="[0-9]+"
-            title="Only digits are allowed"
-            required
-          />
-        </label>
-
-        <label>
-          Valid From
-          <input
-            type="datetime-local"
-            lang="de-DE"
-            step={60}
-            value={form.valid_from}
-            onChange={(event) => setForm((prev) => ({ ...prev, valid_from: event.target.value }))}
-            required
-          />
-        </label>
-
-        <label>
-          Valid Until
-          <input
-            type="datetime-local"
-            lang="de-DE"
-            step={60}
-            value={form.valid_until}
-            onChange={(event) => setForm((prev) => ({ ...prev, valid_until: event.target.value }))}
-            required
+            pattern="[0-9]{4,12}"
+            title="Enter 4 to 12 digits"
+            placeholder={editing ? "Leave blank to keep current code" : "4 to 12 digits"}
+            required={!editing}
           />
         </label>
 
@@ -315,8 +256,8 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
           Max Uses
           <input
             type="number"
-            min={1}
-            max={1000}
+            min={Math.max(1, editing?.used_count ?? 0)}
+            max={10000}
             value={form.max_uses}
             onChange={(event) =>
               setForm((prev) => ({ ...prev, max_uses: Number.parseInt(event.target.value, 10) || 1 }))
@@ -324,6 +265,19 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
             required
           />
         </label>
+
+        <div className="validity-range">
+          <ValidityInput
+            label="Valid From"
+            value={form.valid_from}
+            onChange={(valid_from) => setForm((prev) => ({ ...prev, valid_from }))}
+          />
+          <ValidityInput
+            label="Valid Until"
+            value={form.valid_until}
+            onChange={(valid_until) => setForm((prev) => ({ ...prev, valid_until }))}
+          />
+        </div>
 
         <label>
           Booking Reference
@@ -345,12 +299,17 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
 
         <div className="form-actions">
           <button type="submit" className="primary-button" disabled={busy}>
-            {busy ? "Creating..." : "Create Code"}
+            {busy ? "Saving..." : editing ? "Save" : "Create Code"}
           </button>
+          {editing && (
+            <button type="button" disabled={busy} onClick={() => { finishEdit(); setResult(""); }}>
+              Cancel
+            </button>
+          )}
         </div>
       </form>
 
-      {result ? <p className="inline-message">{result}</p> : null}
+      {result ? <p className="inline-message" role="status">{result}</p> : null}
 
       <div className="table-wrap">
         <table>
@@ -370,7 +329,6 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
           </thead>
           <tbody>
             {codes.map((code) => {
-              const isEditing = editingCodeId === code.id && editForm !== null;
               const status = accessCodeStatus(code, now);
               const statusType = status === "active" ? "online" : status === "upcoming" ? "pending" : "failed";
               return (
@@ -389,94 +347,28 @@ export function CodesPage({ timezoneDisplayMode, browserTimezone }: CodesPagePro
                       {status}
                     </span>
                   </td>
-                  <td>
-                    {isEditing ? (
-                      <input
-                        type="number"
-                        min={Math.max(1, code.used_count)}
-                        max={10_000}
-                        aria-label="Max Uses"
-                        value={editForm.max_uses}
-                        onChange={(event) =>
-                          setEditForm({
-                            ...editForm,
-                            max_uses: Number.parseInt(event.target.value, 10) || 0,
-                          })
-                        }
-                        required
-                      />
-                    ) : `${code.used_count}/${code.max_uses}`}
-                  </td>
-                  <td>
-                    {isEditing ? (
-                      <input
-                        type="datetime-local"
-                        lang="de-DE"
-                        step={60}
-                        aria-label="Valid From"
-                        value={editForm.valid_from}
-                        onChange={(event) => setEditForm({ ...editForm, valid_from: event.target.value })}
-                        required
-                      />
-                    ) : formatDateTime(code.valid_from, displayTimezone(code.apartment_timezone))}
-                  </td>
-                  <td>
-                    {isEditing ? (
-                      <input
-                        type="datetime-local"
-                        lang="de-DE"
-                        step={60}
-                        aria-label="Valid Until"
-                        value={editForm.valid_until}
-                        onChange={(event) => setEditForm({ ...editForm, valid_until: event.target.value })}
-                        required
-                      />
-                    ) : formatDateTime(code.valid_until, displayTimezone(code.apartment_timezone))}
-                  </td>
-                  <td>
-                    {isEditing ? (
-                      <input
-                        aria-label="Booking Reference"
-                        value={editForm.booking_reference ?? ""}
-                        onChange={(event) => setEditForm({ ...editForm, booking_reference: event.target.value })}
-                      />
-                    ) : code.booking_reference ?? "-"}
-                  </td>
-                  <td>
-                    {isEditing ? (
-                      <input
-                        aria-label="Guest Name"
-                        value={editForm.guest_name ?? ""}
-                        onChange={(event) => setEditForm({ ...editForm, guest_name: event.target.value })}
-                      />
-                    ) : code.guest_name ?? "-"}
-                  </td>
+                  <td>{code.used_count}/{code.max_uses}</td>
+                  <td>{formatDateTime(code.valid_from, displayTimezone(code.apartment_timezone))}</td>
+                  <td>{formatDateTime(code.valid_until, displayTimezone(code.apartment_timezone))}</td>
+                  <td>{code.booking_reference ?? "-"}</td>
+                  <td>{code.guest_name ?? "-"}</td>
                   <td>
                     <div className="row-actions">
-                      {isEditing ? (
-                        <>
-                          <button type="button" onClick={() => void onSaveEdit(code)} disabled={savingEdit}>
-                            {savingEdit ? "Saving..." : "Save"}
-                          </button>
-                          <button type="button" onClick={cancelEdit} disabled={savingEdit}>Cancel</button>
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" onClick={() => onEdit(code)}>Edit</button>
-                          <button
-                            type="button"
-                            onClick={() => void onDeactivate(code.id)}
-                            disabled={!code.active}
-                          >
-                            Deactivate
-                          </button>
-                        </>
-                      )}
+                      <button type="button" disabled={!!editing || busy} onClick={() => onEdit(code)}>
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onDeactivate(code.id)}
+                        disabled={!code.active || editing?.id === code.id}
+                      >
+                        Deactivate
+                      </button>
                       <button
                         type="button"
                         className="danger"
                         onClick={() => void onDelete(code.id)}
-                        disabled={isEditing}
+                        disabled={editing?.id === code.id}
                       >
                         Delete
                       </button>

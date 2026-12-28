@@ -59,6 +59,43 @@ def admin_create_access_code(
     return create_access_code(payload, session)
 
 
+def checked_code_hash(apartment_id: str, code: str) -> str:
+    if is_dummy_access_code(code):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This code is reserved for non-opening UI and MCP tests.",
+        )
+    return hash_access_code(apartment_id, code)
+
+
+def validate_code_window(
+    session: Session,
+    apartment_id: str,
+    code_hash: str,
+    valid_from: datetime,
+    valid_until: datetime,
+    exclude_id: int | None = None,
+) -> None:
+    if valid_until <= valid_from:
+        raise HTTPException(status_code=422, detail="Valid until must be after valid from")
+    query = select(AccessCode.id).where(
+        AccessCode.apartment_id == apartment_id,
+        AccessCode.code_hash == code_hash,
+        AccessCode.valid_from <= valid_until,
+        AccessCode.valid_until >= valid_from,
+    )
+    if exclude_id is not None:
+        query = query.where(AccessCode.id != exclude_id)
+    if session.exec(query).first() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Code already exists in an overlapping time window for this apartment. "
+                "Please choose a different code."
+            ),
+        )
+
+
 def create_access_code(
     payload: AdminAccessCodeCreateRequest,
     session: Session,
@@ -67,29 +104,11 @@ def create_access_code(
     now = utc_now()
     apartment = get_apartment_or_404(session, payload.apartment_id)
     input_timezone = payload.input_timezone or apartment.timezone
-    if is_dummy_access_code(payload.code):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This code is reserved for non-opening UI and MCP tests.",
-        )
-    code_hash = hash_access_code(payload.apartment_id, payload.code)
+    code_hash = checked_code_hash(payload.apartment_id, payload.code)
     valid_from = normalize_datetime_to_utc(payload.valid_from, input_timezone=input_timezone)
     valid_until = normalize_datetime_to_utc(payload.valid_until, input_timezone=input_timezone)
 
-    if has_overlapping_code_window(
-        session,
-        apartment_id=payload.apartment_id,
-        code_hash=code_hash,
-        valid_from=valid_from,
-        valid_until=valid_until,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Code already exists in an overlapping time window for this apartment. "
-                "Please choose a different code."
-            ),
-        )
+    validate_code_window(session, payload.apartment_id, code_hash, valid_from, valid_until)
 
     access_code = AccessCode(
         apartment_id=payload.apartment_id,
@@ -119,7 +138,7 @@ def create_access_code(
     tags=["access_codes"],
     summary="Update access code",
     description=(
-        "Updates mutable access code fields such as validity window, max uses, "
+        "Optionally replaces the numeric code and updates the validity window, max uses, "
         "metadata, or active flag."
     ),
     dependencies=[Depends(require_admin_token)],
@@ -140,20 +159,26 @@ def admin_update_access_code(
 
     apartment = get_apartment_or_404(session, access_code.apartment_id)
     input_timezone = payload.input_timezone or apartment.timezone
-    update_data = payload.model_dump(exclude_unset=True)
-    update_data.pop("input_timezone", None)
+    update_data = payload.model_dump(exclude_unset=True, exclude={"input_timezone", "code"})
+    for field in ("valid_from", "valid_until", "max_uses", "active"):
+        if field in update_data and update_data[field] is None:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
+    for field in ("valid_from", "valid_until"):
+        if field in update_data:
+            update_data[field] = normalize_datetime_to_utc(
+                update_data[field], input_timezone=input_timezone
+            )
 
-    if "valid_from" in update_data and update_data["valid_from"] is not None:
-        update_data["valid_from"] = normalize_datetime_to_utc(
-            update_data["valid_from"],
-            input_timezone=input_timezone,
-        )
-
-    if "valid_until" in update_data and update_data["valid_until"] is not None:
-        update_data["valid_until"] = normalize_datetime_to_utc(
-            update_data["valid_until"],
-            input_timezone=input_timezone,
-        )
+    if payload.code is not None:
+        update_data["code_hash"] = checked_code_hash(access_code.apartment_id, payload.code)
+    validate_code_window(
+        session,
+        access_code.apartment_id,
+        update_data.get("code_hash", access_code.code_hash),
+        update_data.get("valid_from", as_utc(access_code.valid_from)),
+        update_data.get("valid_until", as_utc(access_code.valid_until)),
+        exclude_id=code_id,
+    )
 
     for field, value in update_data.items():
         setattr(access_code, field, value)

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
 
 import "./admin.css";
+import "./dashboard.css";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Sidebar } from "./components/Sidebar";
 import { getBrowserTimezone, type TimezoneDisplayMode } from "./lib/format";
+import { useDashboard } from "./lib/useDashboard";
 import { ApartmentsPage } from "./pages/ApartmentsPage";
 import { CodesPage } from "./pages/CodesPage";
 import { CommandsPage } from "./pages/CommandsPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ManagersPage } from "./pages/ManagersPage";
@@ -33,12 +36,32 @@ function AdminLayout({
   timezoneDisplayMode,
   onTimezoneDisplayModeChange,
 }: AdminLayoutProps) {
+  const dashboard = useDashboard();
+  const { snapshot, disconnected } = dashboard;
+  const warning = disconnected || !!snapshot && (
+    Object.values(snapshot.services).includes("offline")
+    || snapshot.devices.some(device => device.state === "offline")
+    || snapshot.apartments.some(apartment => apartment.remaining_uses === 0)
+  );
+  const isDashboard = useMatch("/dashboard");
   return (
     <div className="app-shell">
-      <Sidebar />
-      <main className="content-shell">
+      <Sidebar warning={warning} />
+      <main className={isDashboard ? "content-shell dashboard" : "content-shell"}>
+        {isDashboard && (
+          <header className="dash-title">
+            <h2>Dashboard</h2>
+            <span className={`dash-status ${disconnected ? "offline" : snapshot ? "online" : ""}`} role="status">
+              {disconnected ? "Reconnecting" : snapshot ? "Live" : "Connecting"}
+            </span>
+          </header>
+        )}
         <section className="timezone-toolbar" aria-label="Timezone display mode">
-          <p className="tiny muted">Time display: {timezoneDisplayMode === "local" ? `Local (${browserTimezone})` : "Apartment timezone"}</p>
+          <p className="tiny muted">
+            {isDashboard
+              ? (timezoneDisplayMode === "local" ? browserTimezone : "Time zone")
+              : `Time display: ${timezoneDisplayMode === "local" ? `Local (${browserTimezone})` : "Apartment timezone"}`}
+          </p>
           <div className="timezone-toggle" role="group" aria-label="Select timezone mode">
             <button
               type="button"
@@ -56,7 +79,7 @@ function AdminLayout({
             </button>
           </div>
         </section>
-        <Outlet />
+        <Outlet context={dashboard} />
       </main>
     </div>
   );
@@ -84,7 +107,11 @@ function App() {
             />
           }
         >
-          <Route path="/" element={<Navigate to="/codes" replace />} />
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route
+            path="/dashboard"
+            element={<DashboardPage timezoneDisplayMode={timezoneDisplayMode} browserTimezone={browserTimezone} />}
+          />
           <Route path="/apartments" element={<ApartmentsPage />} />
           <Route path="/managers" element={<ManagersPage />} />
           <Route

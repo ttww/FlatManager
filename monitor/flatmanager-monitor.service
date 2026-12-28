@@ -1,0 +1,22 @@
+# FlatManager monitoring scripts are installed in /opt/flatmanager. Source files are in the FlatManager repository under monitor/.
+[Unit]
+Description=FlatManager status, MQTT and SMS notifications
+Wants=network-online.target
+After=network-online.target service-ips.service mosquitto.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=flatmanager-monitor
+StateDirectoryMode=0700
+EnvironmentFile=/etc/flatmanager-monitor.env
+ExecStart=/opt/flatmanager/monitor.sh
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -179,6 +179,7 @@
   font-size: 0.9rem;
 }
 
+.codes-panel select,
 .grid-form input,
 .device-form input,
 .login-card input {
@@ -191,6 +192,101 @@
 
 .form-actions {
   grid-column: 1 / -1;
+}
+
+.content-shell:has(.codes-panel) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.codes-panel,
+.codes-panel .grid-form > *,
+.codes-panel input,
+.codes-panel select {
+  min-width: 0;
+}
+
+.codes-panel td code {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.codes-panel .form-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.codes-panel .form-actions button:not(.primary-button) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font: inherit;
+  background: white;
+  cursor: pointer;
+}
+
+.validity-range {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.validity-input {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  row-gap: 6px;
+  font-size: 0.9rem;
+}
+
+.validity-input input:first-of-type {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding-right: 40px;
+}
+
+.validity-input button {
+  grid-column: 2;
+  grid-row: 2;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--brand-strong);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.validity-input input[type="datetime-local"] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .content-shell:has(.codes-panel) {
+    padding: 12px;
+  }
+
+  .codes-panel {
+    padding: 12px;
+  }
+
+  .validity-input button {
+    grid-row: 1;
+    height: 32px;
+  }
+
+  .validity-input input:first-of-type {
+    padding: 10px 4px;
+    font-size: clamp(0.7rem, 3.6vw, 0.9rem);
+  }
 }
 
 .primary-button {
@@ -591,7 +687,7 @@ code {
 
 @media (max-width: 920px) {
   .app-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {

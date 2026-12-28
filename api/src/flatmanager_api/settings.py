@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     token_hash_algorithm: str = Field(default="sha256")
 
     admin_token: str = Field(default=DEFAULT_ADMIN_TOKEN)
+    monitor_token: SecretStr = SecretStr("")
     manager_ui_origin: str = Field(default="")
 
     command_expiration_seconds: int = Field(default=10)
@@ -119,6 +120,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_non_dev_secrets(self) -> "Settings":
+        monitor_token = self.monitor_token.get_secret_value()
+        if monitor_token and (len(monitor_token) < 32 or monitor_token == self.admin_token):
+            raise ValueError(
+                "MONITOR_TOKEN must be separate from ADMIN_TOKEN and at least 32 characters."
+            )
         if self.manager_ui_origin:
             origin = urlsplit(self.manager_ui_origin)
             if (

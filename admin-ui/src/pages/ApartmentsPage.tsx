@@ -86,17 +86,6 @@ function summarizeApartments(
   return [...byApartment.values()].sort((left, right) => left.apartmentId.localeCompare(right.apartmentId));
 }
 
-function withAdminToken(url: string, adminToken: string): string {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    parsed.searchParams.set("admin_token", adminToken);
-    return parsed.toString();
-  } catch {
-    const separator = url.includes("?") ? "&" : "?";
-    return `${url}${separator}admin_token=${encodeURIComponent(adminToken)}`;
-  }
-}
-
 function buildUploadBatches(files: File[]): File[][] {
   const batches: File[][] = [];
   let current: File[] = [];
@@ -121,6 +110,45 @@ function buildUploadBatches(files: File[]): File[][] {
   }
 
   return batches;
+}
+
+function GalleryImage({ image, adminToken }: { image: ApartmentImage; adminToken: string }) {
+  const [src, setSrc] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = "";
+
+    void api.getApartmentImage(adminToken, image.apartment_id, image.id, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Failed to load image.");
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [adminToken, image.apartment_id, image.id]);
+
+  if (error) return <span role="alert">{error}</span>;
+  if (!src) return <span>Loading image...</span>;
+
+  return (
+    <>
+      <img src={src} alt={image.original_filename} className="gallery-thumb" />
+      <div className="gallery-hover-preview" role="tooltip" aria-hidden="true">
+        <img src={src} alt={image.original_filename} className="gallery-hover-image" />
+      </div>
+    </>
+  );
 }
 
 export function ApartmentsPage() {
@@ -808,18 +836,7 @@ export function ApartmentsPage() {
                           {(imagesByApartment[apartment.apartmentId] ?? []).map((image, index, all) => (
                             <tr key={image.id}>
                               <td className="gallery-cell">
-                                <img
-                                  src={withAdminToken(image.image_url, adminToken)}
-                                  alt={image.original_filename}
-                                  className="gallery-thumb"
-                                />
-                                <div className="gallery-hover-preview" role="tooltip" aria-hidden="true">
-                                  <img
-                                    src={withAdminToken(image.image_url, adminToken)}
-                                    alt={image.original_filename}
-                                    className="gallery-hover-image"
-                                  />
-                                </div>
+                                <GalleryImage image={image} adminToken={adminToken} />
                               </td>
                               <td>{image.original_filename}</td>
                               <td>{index + 1}</td>

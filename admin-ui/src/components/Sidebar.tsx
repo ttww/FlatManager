@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { clearAdminToken } from "../lib/session";
 
 const links = [
+  { to: "/dashboard", label: "Dashboard" },
   { to: "/apartments", label: "Apartments" },
   { to: "/codes", label: "Access Codes" },
   { to: "/managers", label: "Managers" },
@@ -13,7 +14,7 @@ const links = [
   { to: "/support", label: "Support" },
 ];
 
-export function Sidebar() {
+export function Sidebar({ warning }: { warning: boolean }) {
   const navigate = useNavigate();
 
   const onLogout = () => {
@@ -36,6 +37,9 @@ export function Sidebar() {
             className={({ isActive }) => `menu-link ${isActive ? "active" : ""}`}
           >
             {link.label}
+            {link.to === "/dashboard" && warning && (
+              <span className="dashboard-alert" role="img" aria-label="Dashboard warning" />
+            )}
           </NavLink>
         ))}
       </nav>

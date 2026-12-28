@@ -10,7 +10,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const target = (location.state as { from?: string } | null)?.from ?? "/codes";
+  const target = (location.state as { from?: string } | null)?.from ?? "/dashboard";
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

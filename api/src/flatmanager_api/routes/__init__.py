@@ -11,9 +11,11 @@ from .devices import router as devices_router
 from .firmware import router as firmware_router
 from .guest import router as guest_router
 from .manager import router as manager_router
+from .monitor import router as monitor_router
 from .wifi_scans import router as wifi_scans_router
 
 router = APIRouter()
+router.include_router(monitor_router)
 router.include_router(firmware_router)
 router.include_router(wifi_scans_router)
 router.include_router(apartments_router)

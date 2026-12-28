@@ -212,26 +212,6 @@ def access_log_to_summary(
     )
 
 
-def has_overlapping_code_window(
-    session: Session,
-    *,
-    apartment_id: str,
-    code_hash: str,
-    valid_from: datetime,
-    valid_until: datetime,
-) -> bool:
-    """Return True when same code overlaps in time for the same apartment."""
-    overlapping = session.exec(
-        select(AccessCode).where(
-            AccessCode.apartment_id == apartment_id,
-            AccessCode.code_hash == code_hash,
-            AccessCode.valid_from <= valid_until,
-            AccessCode.valid_until >= valid_from,
-        )
-    ).first()
-    return overlapping is not None
-
-
 def access_code_to_summary(
     access_code: AccessCode, apartment_timezone: str
 ) -> AdminAccessCodeSummaryResponse:

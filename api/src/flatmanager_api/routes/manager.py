@@ -22,6 +22,7 @@ from ..schemas import (
     AdminAccessCodeCreateRequest,
     AdminAccessCodeUpdateRequest,
     AdminManualOpenRequest,
+    NumericAccessCode,
 )
 from ..settings import settings
 from .access_codes import (
@@ -35,7 +36,6 @@ from .commands import get_manual_open_device, queue_manual_open
 from .deps import (
     as_utc,
     get_apartment_or_404,
-    normalize_datetime_to_utc,
     require_admin_token,
     utc_now,
 )
@@ -65,7 +65,7 @@ class ManagerOpenRequest(BaseModel):
 
 
 class ManagerCodeCreate(BaseModel):
-    code: str = Field(min_length=4, max_length=12, pattern=r"^\d+$")
+    code: NumericAccessCode
     valid_from: datetime
     valid_until: datetime
     input_timezone: str | None = Field(default=None, max_length=100)
@@ -388,13 +388,6 @@ def list_codes(session: SessionDep, manager: ManagerDep) -> list:
 
 @router.post("/manager/access-codes", status_code=201)
 def create_code(payload: ManagerCodeCreate, session: SessionDep, manager: ManagerDep):
-    timezone = (
-        payload.input_timezone or get_apartment_or_404(session, manager.apartment_id).timezone
-    )
-    if normalize_datetime_to_utc(payload.valid_until, input_timezone=timezone) <= (
-        normalize_datetime_to_utc(payload.valid_from, input_timezone=timezone)
-    ):
-        raise HTTPException(status_code=422, detail="Valid until must be after valid from")
     event = record(session, manager, "code_created")
     return create_access_code(
         AdminAccessCodeCreateRequest(apartment_id=manager.apartment_id, **payload.model_dump()),
@@ -407,37 +400,7 @@ def create_code(payload: ManagerCodeCreate, session: SessionDep, manager: Manage
 def update_code(
     code_id: int, payload: AdminAccessCodeUpdateRequest, session: SessionDep, manager: ManagerDep
 ):
-    code = owned_code(session, manager, code_id)
-    values = payload.model_dump(exclude_unset=True)
-    for field in ("valid_from", "valid_until", "max_uses", "active"):
-        if field in values and values[field] is None:
-            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
-    timezone = (
-        payload.input_timezone or get_apartment_or_404(session, manager.apartment_id).timezone
-    )
-    valid_from = (
-        normalize_datetime_to_utc(payload.valid_from, input_timezone=timezone)
-        if payload.valid_from is not None
-        else as_utc(code.valid_from)
-    )
-    valid_until = (
-        normalize_datetime_to_utc(payload.valid_until, input_timezone=timezone)
-        if payload.valid_until is not None
-        else as_utc(code.valid_until)
-    )
-    if valid_until <= valid_from:
-        raise HTTPException(status_code=422, detail="Valid until must be after valid from")
-    overlap = session.exec(
-        select(AccessCode).where(
-            AccessCode.id != code.id,
-            AccessCode.apartment_id == manager.apartment_id,
-            AccessCode.code_hash == code.code_hash,
-            AccessCode.valid_from <= valid_until,
-            AccessCode.valid_until >= valid_from,
-        )
-    ).first()
-    if overlap:
-        raise HTTPException(status_code=409, detail="Code overlaps an existing validity window")
+    owned_code(session, manager, code_id)
     record(session, manager, "code_updated", code_id)
     return admin_update_access_code(code_id, payload, session)
 

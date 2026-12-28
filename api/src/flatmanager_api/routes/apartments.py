@@ -332,19 +332,13 @@ async def admin_upload_apartment_images_bulk(
     tags=["apartments"],
     summary="Get apartment image file",
     description="Returns the binary file for an apartment gallery image.",
+    dependencies=[Depends(require_admin_token)],
 )
 def admin_get_apartment_image_file(
     apartment_id: str,
     image_id: int,
     session: Annotated[Session, Depends(get_session)],
-    x_admin_token: Annotated[str | None, Header()] = None,
-    # TODO(review): Query token is deprecated and remains only for browser media GET requests
-    # where setting custom headers is not practical for plain <img> usage.
-    admin_token: Annotated[str | None, Query()] = None,
 ) -> FileResponse:
-    if not is_valid_admin_token(x_admin_token or admin_token):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin token")
-
     image = session.get(ApartmentImage, image_id)
     if image is None or image.apartment_id != apartment_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
@@ -356,7 +350,7 @@ def admin_get_apartment_image_file(
     media_type = (
         image.content_type or mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
     )
-    return FileResponse(image_path, media_type=media_type)
+    return FileResponse(image_path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 @router.patch(
     "/admin/apartments/{apartment_id}/images/reorder",
