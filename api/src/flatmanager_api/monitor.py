@@ -120,6 +120,7 @@ class Monitor:
                             "application_type",
                             "firmware_version",
                             "device_name",
+                            "monitoring_enabled",
                         )
                     ):
                         changed = True

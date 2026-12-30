@@ -222,3 +222,29 @@ def test_application_type_and_local_ip_reporting(ota, application_type):
     summary = client.get("/api/admin/devices", headers=admin).json()[0]
     assert summary["application_type"] is None
     assert summary["wifi_ip"] is None
+
+
+def test_device_health_snapshot_and_legacy_firmware(ota):
+    client, _, admin, device, report, _, _ = ota
+    endpoint = "/api/device/firmware"
+    health = {
+        "uptime_s": 5012345,
+        "reset_reason": "Task watchdog",
+        "restart_count": 8,
+        "free_heap": 120000,
+        "min_free_heap": 53000,
+        "rssi_dbm": -63,
+        "watchdog_active": True,
+    }
+    payload = {**report, "diagnostics": health}
+    assert client.post(endpoint, headers=device, json=payload).status_code == 200
+    invalid = {**report, "diagnostics": {**health, "uptime_s": -1}}
+    assert client.post(endpoint, headers=device, json=invalid).status_code == 422
+    row = client.get("/api/admin/devices", headers=admin).json()[0]
+    assert row["diagnostics"] == health
+    boot = datetime.fromisoformat(row["last_boot_at"])
+    seen = datetime.fromisoformat(row["firmware_seen_at"])
+    assert seen - boot == timedelta(seconds=health["uptime_s"])
+    assert client.post(endpoint, headers=device, json=report).status_code == 200
+    row = client.get("/api/admin/devices", headers=admin).json()[0]
+    assert row["diagnostics"] is None and row["last_boot_at"] is None

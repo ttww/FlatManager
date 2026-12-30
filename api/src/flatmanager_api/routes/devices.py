@@ -107,7 +107,7 @@ def admin_rotate_device_token(
     response_model=AdminDeviceSummaryResponse,
     tags=["devices"],
     summary="Update device",
-    description="Updates mutable device fields such as apartment assignment or device name.",
+    description="Updates the apartment, device name or dashboard monitoring preference.",
     dependencies=[Depends(require_admin_token)],
 )
 def admin_update_device(

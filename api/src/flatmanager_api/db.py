@@ -47,6 +47,8 @@ def _ensure_schema_compatibility(engine) -> None:
                 "application_type": "VARCHAR(32)",
                 "wifi_ip": "VARCHAR(45)",
                 "wifi_ssid": "VARCHAR(32)",
+                "diagnostics": "JSON",
+                "monitoring_enabled": "BOOLEAN NOT NULL DEFAULT 1",
                 "update_release_id": "INTEGER",
                 "update_status": "VARCHAR",
                 "update_error": "VARCHAR",

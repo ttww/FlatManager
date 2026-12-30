@@ -6,7 +6,7 @@ import hmac
 import logging
 import mimetypes
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from typing import Annotated
@@ -233,6 +233,13 @@ def access_code_to_summary(
 
 def device_to_summary(device: Device, apartment_timezone: str) -> AdminDeviceSummaryResponse:
     return AdminDeviceSummaryResponse(
+        monitoring_enabled=device.monitoring_enabled,
+        diagnostics=device.diagnostics,
+        last_boot_at=(
+            device.firmware_seen_at - timedelta(seconds=device.diagnostics["uptime_s"])
+            if device.firmware_seen_at and device.diagnostics
+            else None
+        ),
         firmware_version=device.firmware_version,
         firmware_build=device.firmware_build,
         firmware_target=device.firmware_target,

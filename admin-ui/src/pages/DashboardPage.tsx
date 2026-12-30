@@ -154,9 +154,9 @@ export function DashboardPage({ timezoneDisplayMode, browserTimezone }: Props) {
             </section>
             <section className="dash-card">
               <div className="dash-heading">
-                <h3>Devices</h3><Link to="/devices">View all →</Link>
+                <h3>Monitored devices</h3><Link to="/devices">View all →</Link>
               </div>
-              {devices.length === 0 && <p className="dash-note">No registered devices.</p>}
+              {devices.length === 0 && <p className="dash-note">No devices selected for monitoring.</p>}
               {devices.map(device => {
                 const wifi = device.type === "wifi-watcher";
                 const label = wifi ? "Wi-Fi watcher" : device.type === "door-opener" ? "Door opener" : device.name;

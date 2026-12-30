@@ -21,6 +21,7 @@ from sqlmodel import Session, select
 
 from ..db import get_session
 from ..models import Device, DoorCommand, FirmwareRelease
+from ..schemas import ControllerDiagnostics
 from ..settings import settings
 from .deps import get_current_device, require_admin_token, utc_now
 
@@ -42,6 +43,7 @@ class ReleaseSummary(BaseModel):
 
 
 class FirmwareReport(BaseModel):
+    diagnostics: ControllerDiagnostics | None = None
     version: str = Field(min_length=1, max_length=64)
     build_id: str = Field(min_length=1, max_length=100)
     target: str = Field(min_length=1, max_length=64)
@@ -191,6 +193,7 @@ def report_firmware(
     device.application_type = payload.application_type
     device.wifi_ip = str(payload.wifi_ip) if payload.wifi_ip is not None else None
     device.wifi_ssid = payload.wifi_ssid
+    device.diagnostics = payload.diagnostics.model_dump() if payload.diagnostics else None
     release = (
         session.get(FirmwareRelease, device.update_release_id) if device.update_release_id else None
     )

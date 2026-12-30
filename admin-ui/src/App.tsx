@@ -46,7 +46,7 @@ function AdminLayout({
   const isDashboard = useMatch("/dashboard");
   return (
     <div className="app-shell">
-      <Sidebar warning={warning} />
+      <Sidebar warning={warning} healthy={snapshot?.status === "online"} />
       <main className={isDashboard ? "content-shell dashboard" : "content-shell"}>
         {isDashboard && (
           <header className="dash-title">

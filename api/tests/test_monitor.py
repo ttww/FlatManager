@@ -312,3 +312,42 @@ async def test_dashboard_disconnect_releases_waiter(client, monkeypatch):
     messages.put_nowait({"type": "http.disconnect"})
     await asyncio.wait_for(task, 1)
     assert not monitor.subscribers
+
+
+async def test_monitoring_toggle_preserves_device_and_updates_both_snapshots(client):
+    admin = {"X-Admin-Token": settings.admin_token}
+    with Session(get_engine()) as db:
+        db.add(Device(id=1, apartment_id="Test", device_name="Bench", device_token_hash="a"))
+        db.add(Device(id=2, apartment_id="Luna", device_name="Door", device_token_hash="b",
+                      last_seen=datetime.now(UTC)))
+        db.commit()
+
+    url = "/api/admin/devices/1"
+    before = (await client.get(DASHBOARD, headers=admin)).json()
+    assert before["status"] == "degraded"
+    assert all(row["monitoring_enabled"] for row in before["devices"])
+    toggle = {"monitoring_enabled": False}
+    assert (await client.patch(url, json=toggle)).status_code == 401
+    for invalid in [None, "false", 0]:
+        bad = await client.patch(url, headers=admin, json={"monitoring_enabled": invalid})
+        assert bad.status_code == 422
+    response = await client.patch(url, headers=admin, json=toggle)
+    assert response.json()["monitoring_enabled"] is False
+    assert response.json()["status"] == "offline"
+    for endpoint, headers in [(DASHBOARD, admin), (URL, AUTH)]:
+        data = (await client.get(endpoint, headers=headers)).json()
+        assert data["revision"] != before["revision"]
+        assert data["status"] == "online"
+        if endpoint == DASHBOARD:
+            assert [d["id"] for d in data["devices"]] == [2]
+        else:
+            assert data["devices"][0]["monitoring_enabled"] is False
+            assert data["devices"][0]["state"] == "offline"
+
+    renamed = await client.patch(url, headers=admin, json={"device_name": "Bench 2"})
+    assert renamed.json()["monitoring_enabled"] is False
+    rows = (await client.get("/api/admin/devices", headers=admin)).json()
+    assert {d["id"]: d["monitoring_enabled"] for d in rows} == {1: False, 2: True}
+    await client.patch(url, headers=admin, json={"monitoring_enabled": True})
+    assert (await client.get(DASHBOARD, headers=admin)).json()["status"] == "degraded"
+    assert (await client.get(URL, headers=AUTH)).json()["status"] == "degraded"

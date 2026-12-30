@@ -169,6 +169,9 @@ def read_snapshot(admin: bool) -> tuple[dict, datetime | None]:
     with Session(get_engine()) as db:
         devices = []
         for device in db.exec(select(Device).order_by(Device.id)):
+            # Keep raw states for clients with independent, device-specific alarms.
+            if admin and not device.monitoring_enabled:
+                continue
             seen = as_utc(device.last_seen)
             state = derive_device_status(seen)
             item = {
@@ -176,6 +179,7 @@ def read_snapshot(admin: bool) -> tuple[dict, datetime | None]:
                 "apartment": device.apartment_id,
                 "type": device.application_type,
                 "state": state,
+                "monitoring_enabled": device.monitoring_enabled,
                 "last_seen": seen,
                 "firmware": device.firmware_version,
             }
@@ -267,7 +271,7 @@ async def status_response(
             data["activity"] = []
 
     healthy = all(v == "online" for v in services.values()) and all(
-        d["state"] == "online" for d in data["devices"]
+        d["state"] == "online" for d in data["devices"] if d["monitoring_enabled"]
     )
     return {
         "revision": revision,

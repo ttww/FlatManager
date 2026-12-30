@@ -9,6 +9,11 @@
   vertical-align: 1px;
 }
 
+.dashboard-alert.healthy {
+  background: #64dfa6;
+  box-shadow: 0 0 0 3px #64dfa629;
+}
+
 .dashboard {
   --negative: #a6372e;
   --subtle: #ede7dd;

@@ -72,7 +72,20 @@ export type WifiScan = {
   };
 };
 
+export type ControllerDiagnostics = {
+  uptime_s: number;
+  reset_reason: string;
+  restart_count: number | null;
+  free_heap: number;
+  min_free_heap: number;
+  rssi_dbm: number;
+  watchdog_active: boolean;
+};
+
 export type AdminDevice = {
+  monitoring_enabled: boolean;
+  diagnostics?: ControllerDiagnostics | null;
+  last_boot_at?: string | null;
   firmware_version: string | null;
   firmware_build: string | null;
   firmware_target: string | null;
@@ -111,6 +124,7 @@ export type RotateDeviceTokenResponse = {
 };
 
 export type DeviceUpdatePayload = {
+  monitoring_enabled?: boolean;
   apartment_id?: string;
   device_name?: string;
 };
@@ -207,6 +221,7 @@ export type ManagerAudit = {
 };
 
 export type DashboardSnapshot = {
+  status: "online" | "degraded";
   revision: string;
   timestamp: string;
   services: Record<"api" | "database" | "admin_ui" | "guest_ui" | "manager_ui", "online" | "offline" | "unknown">;

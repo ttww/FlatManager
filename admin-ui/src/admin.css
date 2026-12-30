@@ -470,6 +470,28 @@ th {
   font-weight: 700;
 }
 
+.device-monitor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.device-monitor input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-strong);
+  margin: 0;
+  cursor: pointer;
+}
+
+.status-pill.muted {
+  background: #eeefec;
+  color: var(--muted);
+}
+
 .status-pill.ok {
   background: #dff6ea;
   color: var(--ok);

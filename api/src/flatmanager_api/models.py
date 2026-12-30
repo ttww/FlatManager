@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Text, UniqueConstraint
+from sqlalchemy import JSON, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from .settings import settings
@@ -123,6 +123,8 @@ class Device(SQLModel, table=True):
     application_type: str | None = Field(default=None, max_length=32)
     wifi_ip: str | None = Field(default=None, max_length=45)
     wifi_ssid: str | None = Field(default=None, max_length=32)
+    monitoring_enabled: bool = Field(default=True, sa_column_kwargs={"server_default": "1"})
+    diagnostics: dict | None = Field(default=None, sa_type=JSON)
     update_release_id: int | None = None
     update_status: str | None = None
     update_error: str | None = None

@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
 #include <HTTPClient.h>
+#include <StreamString.h>
 #include <time.h>
 #include <memory>
 
@@ -20,7 +21,13 @@
 #endif
 
 #include "firmware_config.h"
+#include "http_request.h"
+#include "wifi_preference.h"
 #include "update_led.h"
+#include "controller_health.h"
+#include "relay_pulse.h"
+#include <esp32-hal-rmt.h>
+#include <esp_ota_ops.h>
 
 #if defined(ESP32)
 #include "root_ca.h"
@@ -47,9 +54,22 @@ namespace
     bool g_time_synced = false;
     uint8_t g_backoff_index = 0;
     uint8_t g_wifi_index = 0;
-    uint32_t g_last_wifi_ok_ms = 0;
-    // Restart the device if Wi-Fi could not be (re)established for this long.
-    constexpr uint32_t kWifiDownRestartMs = 5UL * 60UL * 1000UL;
+    wifi_preference::Preference g_last_wifi{};
+
+    void restore_wifi_preference()
+    {
+        if (!health::persistent || health::storage.getBytesLength("last-wifi") != sizeof(g_last_wifi))
+            return;
+        if (health::storage.getBytes("last-wifi", &g_last_wifi, sizeof(g_last_wifi)) == sizeof(g_last_wifi))
+            g_wifi_index = wifi_preference::first(cfg::kWifiNetworks, g_last_wifi);
+    }
+
+    void remember_working_wifi()
+    {
+        if (health::persistent && WiFi.status() == WL_CONNECTED)
+            wifi_preference::remember(health::storage, g_last_wifi, cfg::kWifiNetworks,
+                                      g_wifi_index, WiFi.SSID().c_str());
+    }
 
 #ifndef FM_ALLOW_INSECURE_TLS_AFTER_CA_EXPIRE
 #define FM_ALLOW_INSECURE_TLS_AFTER_CA_EXPIRE 0
@@ -125,22 +145,6 @@ namespace
         Serial.printf("  %s%-22s%s %lu bytes\n", kAnsiDim, label, kAnsiReset, static_cast<unsigned long>(ESP.getFreeHeap()));
 #else
         (void)label;
-#endif
-    }
-
-    void feed_watchdog()
-    {
-#if defined(ESP8266)
-        ESP.wdtFeed();
-#else
-        yield();
-#endif
-    }
-
-    void enable_watchdog()
-    {
-#if defined(ESP8266)
-        ESP.wdtEnable(8000);
 #endif
     }
 
@@ -231,7 +235,6 @@ namespace
         {
             ArduinoOTA.handle();
         }
-        feed_watchdog();
         yield();
     }
 
@@ -283,33 +286,36 @@ namespace
 
     bool g_backend_ok = false;
 
-    void set_relay_state(bool on)
-    {
-        const bool relay_pin_high = cfg::kRelayActiveHigh ? on : !on;
-        digitalWrite(cfg::kRelayPin, relay_pin_high ? HIGH : LOW);
+    static_assert(cfg::kMaxRelayPulseMs <= relay::kMaxMs);
+    static_assert(relay::kCapacity + 1 <= RMT_SYMBOLS_PER_CHANNEL_BLOCK / 2);
+    static_assert(cfg::kRelayActiveHigh, "The relay requires a low idle level");
+    rmt_data_t relay_symbols[relay::kCapacity];
+    bool relay_ready = false;
 
-        if (cfg::kLedPin != cfg::kRelayPin)
-        {
-            digitalWrite(cfg::kLedPin, on ? HIGH : LOW);
-        }
+    bool write_relay_pulse(uint32_t ms)
+    {
+        // The entire pulse and OFF transition fit in hardware without refilling.
+        const size_t count = relay::encode(relay_symbols, ms, cfg::kRelayActiveHigh);
+        return rmtWrite(cfg::kRelayPin, relay_symbols, count, ms + 500);
     }
 
-    void init_relay_gpio()
+    bool init_relay_gpio()
     {
-#if defined(ESP32) && FM_RELAY_ENABLE_INTERNAL_PULLDOWN
-        gpio_pulldown_en(static_cast<gpio_num_t>(cfg::kRelayPin));
-        gpio_pullup_dis(static_cast<gpio_num_t>(cfg::kRelayPin));
-#elif defined(ESP8266) && FM_RELAY_ENABLE_INTERNAL_PULLDOWN
-        Serial.println("Internal relay pull-down requested, but ESP8266 has no generic internal GPIO pull-down. Use an external resistor.");
-#endif
-
         pinMode(cfg::kRelayPin, OUTPUT);
-        set_relay_state(false);
-
+        digitalWrite(cfg::kRelayPin, LOW);
         if (cfg::kLedPin != cfg::kRelayPin)
         {
             pinMode(cfg::kLedPin, OUTPUT);
+            digitalWrite(cfg::kLedPin, LOW);
         }
+        if (!rmtInit(cfg::kRelayPin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, relay::kClockHz))
+            return false;
+#if FM_RELAY_ENABLE_INTERNAL_PULLDOWN
+        gpio_pulldown_en(static_cast<gpio_num_t>(cfg::kRelayPin));
+        gpio_pullup_dis(static_cast<gpio_num_t>(cfg::kRelayPin));
+#endif
+        // Check the channel with an OFF-only waveform before accepting commands.
+        return rmtSetEOT(cfg::kRelayPin, LOW) && write_relay_pulse(0);
     }
 
     String make_authorization_header()
@@ -390,6 +396,7 @@ namespace
             return client;
 #elif defined(ESP32)
             auto client = std::make_unique<WiFiClientSecure>();
+            client->setHandshakeTimeout(15);
             client->setTimeout(cfg::kHttpTimeoutMs / 1000);
 
             if (root_ca_is_expired())
@@ -466,15 +473,29 @@ namespace
             ArduinoOTA.setPassword(cfg::kOtaPassword);
         }
 
+        ArduinoOTA.setTimeout(recovery::kDownloadMs);
+        ArduinoOTA.onProgress([](unsigned int done, unsigned int)
+        {
+            if (done) health::progress();
+        });
         ArduinoOTA.onStart([]()
-                           { update_led::show(update_led::Animation::kDownloading);
-                             Serial.println("OTA start"); });
+        {
+            health::setDownloading(true);
+            update_led::show(update_led::Animation::kDownloading);
+            Serial.println("OTA start");
+        });
         ArduinoOTA.onEnd([]()
-                         { update_led::show(update_led::Animation::kVerifying);
-                           Serial.println("OTA done"); });
+        {
+            health::setDownloading(false);
+            update_led::show(update_led::Animation::kVerifying);
+            Serial.println("OTA done");
+        });
         ArduinoOTA.onError([](ota_error_t error)
-                           { update_led::show(update_led::Animation::kFailure);
-                             Serial.printf("OTA error: %u\n", static_cast<unsigned>(error)); });
+        {
+            health::setDownloading(false);
+            update_led::show(update_led::Animation::kFailure);
+            Serial.printf("OTA error: %u\n", static_cast<unsigned>(error));
+        });
 
         ArduinoOTA.begin();
         g_ota_initialized = true;
@@ -654,35 +675,20 @@ namespace
 
         log_heap("Heap before POST");
 
-        int code = -1;
-
-        {
-            HTTPClient https;
-            if (!https.begin(*client, target_url))
+        const int code = controller_http::perform<HTTPClient>(
+            std::move(client), target_url, make_authorization_header(), http_timeout_ms(),
+            [&](HTTPClient &https)
             {
-                Serial.printf("Command-result begin failed target=%s\n", target_url.c_str());
-                https.end();
-                client.reset();
-                safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
-                return false;
-            }
-
-            https.setTimeout(http_timeout_ms());
-            https.addHeader("Content-Type", "application/json");
-            https.addHeader("Authorization", make_authorization_header());
-
-            StaticJsonDocument<256> payload;
-            payload["command_id"] = command_id;
-            payload["status"] = status_value;
-            payload["message"] = message;
-
-            String body;
-            serializeJson(payload, body);
-            code = https.POST(body);
-            https.end();
-        }
-
-        client.reset();
+                https.addHeader("Content-Type", "application/json");
+                JsonDocument payload;
+                payload["command_id"] = command_id;
+                payload["status"] = status_value;
+                payload["message"] = message;
+                String body;
+                serializeJson(payload, body);
+                health::progress();
+                return https.POST(body);
+            });
 
         if (code < 200 || code >= 300)
         {
@@ -708,6 +714,7 @@ namespace
         log_kv_u32("Pause before 2nd ms", kSecondPulsePauseMs);
 
         set_status_led(Led::kDoorOpen);
+        const int64_t started = health::nowMs();
         for (uint8_t pulse_index = 1; pulse_index <= 2; ++pulse_index)
         {
             Serial.printf(
@@ -717,14 +724,22 @@ namespace
                 kAnsiReset,
                 kAnsiGreen,
                 kAnsiReset);
-            set_relay_state(true);
-            safe_delay_ms(safe_duration_ms);
-            set_relay_state(false);
+            // Never resume an interrupted command with a late second pulse.
+            if (health::nowMs() - started > safe_duration_ms + kSecondPulsePauseMs + 500)
+                return post_command_result(command_id, "failed", "Relay sequence timed out");
+            if (cfg::kLedPin != cfg::kRelayPin) digitalWrite(cfg::kLedPin, HIGH);
+            const bool sent = relay_ready && write_relay_pulse(safe_duration_ms);
+            if (cfg::kLedPin != cfg::kRelayPin) digitalWrite(cfg::kLedPin, LOW);
+            if (!sent)
+            {
+                relay_ready = false;
+                return post_command_result(command_id, "failed", "Relay hardware timer failed");
+            }
             Serial.printf("  %sPulse %u/2%s OFF\n", kAnsiYellow, pulse_index, kAnsiReset);
 
             if (pulse_index == 1)
             {
-                safe_delay_ms(kSecondPulsePauseMs);
+                delay(kSecondPulsePauseMs);
             }
         }
 
@@ -739,7 +754,7 @@ namespace
 
     PollResult process_wait_command_response(const String &body)
     {
-        StaticJsonDocument<512> doc;
+        JsonDocument doc;
         const DeserializationError err = deserializeJson(doc, body);
         if (err)
         {
@@ -747,7 +762,8 @@ namespace
             return PollResult::kTransientError;
         }
 
-        const char *command = doc["command"] | "none";
+        if (!doc["command"].is<const char *>()) return PollResult::kTransientError;
+        const char *command = doc["command"];
         if (strcmp(command, "none") == 0)
         {
             Serial.println("No command available");
@@ -802,72 +818,39 @@ namespace
         log_heap("Heap before GET");
         set_status_led(g_backend_ok ? Led::kBackendOk : Led::kWifiUp);
 
-        String body;
-
-        {
-            HTTPClient https;
-            if (!https.begin(*client, target_url))
+        StreamString body;
+        String endpoint = "unknown";
+        const int code = controller_http::perform<HTTPClient>(
+            std::move(client), target_url, make_authorization_header(), http_timeout_ms(),
+            [&](HTTPClient &https)
             {
-                Serial.printf("Failed to begin wait-command request target=%s\n", target_url.c_str());
-                https.end();
-                client.reset();
-                safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
-                return PollResult::kTransientError;
-            }
+                const int status = https.GET();
+                if (status != HTTP_CODE_OK) return status;
+                endpoint = format_connected_endpoint(https);
+                if (!controller_http::readBody(https, body))
+                {
+                    Serial.println("Incomplete wait-command response");
+                    return HTTPC_ERROR_CONNECTION_LOST;
+                }
+                return status;
+            });
 
-            https.setTimeout(http_timeout_ms());
-            https.addHeader("Authorization", make_authorization_header());
-
-            const int code = https.GET();
-            const String endpoint = format_connected_endpoint(https);
-            if (code == HTTP_CODE_UNAUTHORIZED || code == HTTP_CODE_FORBIDDEN)
-            {
-                Serial.printf(
-                    "Auth error on wait-command: %d target=%s remote=%s\n",
-                    code,
-                    target_url.c_str(),
-                    endpoint.c_str());
-                https.end();
-                client.reset();
-                g_backend_ok = false;
-                set_status_led(Led::kAuthError);
-                log_heap("Heap after GET auth");
-                safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
-                return PollResult::kAuthError;
-            }
-
-            if (code != HTTP_CODE_OK)
-            {
-                Serial.printf(
-                    "wait-command HTTP status: %d target=%s remote=%s\n",
-                    code,
-                    target_url.c_str(),
-                    endpoint.c_str());
-                https.end();
-                client.reset();
-                g_backend_ok = false;
-                set_status_led(Led::kError);
-                log_heap("Heap after GET fail");
-                safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
-                return PollResult::kTransientError;
-            }
-
-            g_backend_ok = true;
-            body = https.getString();
-            Serial.printf(
-                "wait-command HTTP status: %d target=%s remote=%s response_bytes=%u\n",
-                code,
-                target_url.c_str(),
-                endpoint.c_str(),
-                static_cast<unsigned>(body.length()));
-            https.end();
-        }
-
-        client.reset();
         log_heap("Heap after GET");
         safe_delay_ms(FM_TLS_CONNECTION_SETTLE_MS);
+        if (code != HTTP_CODE_OK)
+        {
+            const bool auth = code == HTTP_CODE_UNAUTHORIZED || code == HTTP_CODE_FORBIDDEN;
+            Serial.printf("wait-command failed: %d target=%s\n", code, target_url.c_str());
+            g_backend_ok = false;
+            set_status_led(auth ? Led::kAuthError : Led::kError);
+            return auth ? PollResult::kAuthError : PollResult::kTransientError;
+        }
 
-        return process_wait_command_response(body);
+        Serial.printf("wait-command HTTP status: %d target=%s remote=%s response_bytes=%u\n",
+                      code, target_url.c_str(), endpoint.c_str(), static_cast<unsigned>(body.length()));
+        const PollResult result = process_wait_command_response(body);
+        g_backend_ok = result == PollResult::kNoCommand || result == PollResult::kProcessed;
+        return result;
     }
 
     void print_boot_configuration()
@@ -922,6 +905,7 @@ namespace
 
 void setup()
 {
+    relay_ready = init_relay_gpio();
     Serial.begin(115200);
     Serial.setDebugOutput(true);
     update_led::begin();
@@ -940,44 +924,53 @@ void setup()
 
     Serial.println("Boot stage: random seed done");
 
-    enable_watchdog();
-    Serial.println("Boot stage: watchdog enabled");
-    init_relay_gpio();
-    Serial.println("Boot stage: relay GPIO initialized");
+    health::begin();
+    restore_wifi_preference();
+    Serial.printf("Task watchdog=%d relay timer=%d\n", health::watching, relay_ready);
+    if (!relay_ready || !health::watching)
+    {
+        esp_ota_img_states_t state;
+        if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK
+            && state == ESP_OTA_IMG_PENDING_VERIFY)
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
     print_boot_configuration();
     Serial.printf("Firmware: %s build=%s target=%s\n", FM_OTA_VERSION, FM_OTA_BUILD_ID, FM_OTA_TARGET);
 }
 
 void loop()
 {
+    health::progress();
     service_background();
 
     if (!connect_wifi())
     {
-        if (millis() - g_last_wifi_ok_ms > kWifiDownRestartMs)
-        {
-            Serial.println("Wi-Fi down for more than 5 minutes, restarting device");
-            Serial.flush();
-            ESP.restart();
-        }
+        health::failed(false);
         const uint32_t delay_ms = next_backoff_delay_ms();
         Serial.printf("Wi-Fi reconnect backoff: %lu ms\n", static_cast<unsigned long>(delay_ms));
         safe_delay_ms(delay_ms);
         return;
     }
 
-    g_last_wifi_ok_ms = millis();
+    health::policy.lastWifi = health::nowMs();
+    health::progress();
     sync_time_if_needed();
 
+    health::progress();
     firmware_ota::check();
+    health::progress();
     const PollResult result = wait_for_command_once();
+    health::progress();
     Serial.printf("Poll result: %s\n", poll_result_name(result));
     if (result == PollResult::kNoCommand || result == PollResult::kProcessed)
     {
+        remember_working_wifi();
+        health::pollSucceeded();
         reset_backoff();
         return;
     }
 
+    health::failed(WiFi.status() == WL_CONNECTED);
     const uint32_t delay_ms = result == PollResult::kAuthError ? 30000 : next_backoff_delay_ms();
     Serial.printf("Network/auth retry backoff: %lu ms\n", static_cast<unsigned long>(delay_ms));
     safe_delay_ms(delay_ms);

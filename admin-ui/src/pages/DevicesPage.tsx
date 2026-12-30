@@ -13,6 +13,30 @@ type DevicesPageProps = {
   browserTimezone: string;
 };
 
+function DeviceHealth({ device, timezone }: { device: AdminDevice; timezone: string }) {
+  const health = device.diagnostics;
+  if (!health) return null;
+  const seconds = health.uptime_s;
+  const uptime = [
+    Math.floor(seconds / 86400) + "d",
+    Math.floor(seconds / 3600) % 24 + "h",
+    Math.floor(seconds / 60) % 60 + "m",
+    seconds % 60 + "s",
+  ].join(" ");
+  return (
+    <details>
+      <summary>Diagnostics · {health.rssi_dbm} dBm</summary>
+      <div>Uptime at report: {uptime}</div>
+      <div>Last boot (approx.): {formatDateTime(device.last_boot_at ?? null, timezone)}</div>
+      <div>Reset cause: {health.reset_reason}</div>
+      <div>Restarts: {health.restart_count ?? "Unknown"}</div>
+      <div>Free heap: {(health.free_heap / 1024).toFixed(1)} KiB</div>
+      <div>Minimum free heap: {(health.min_free_heap / 1024).toFixed(1)} KiB</div>
+      <div>Task watchdog: {health.watchdog_active ? "Active" : "Inactive"}</div>
+    </details>
+  );
+}
+
 export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPageProps) {
   const [releases, setReleases] = useState<FirmwareRelease[]>([]);
   const [binary, setBinary] = useState<File | null>(null);
@@ -27,6 +51,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
   const [editApartmentId, setEditApartmentId] = useState("");
   const [editDeviceName, setEditDeviceName] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+  const [monitoringBusy, setMonitoringBusy] = useState<number | null>(null);
   const [lastCreated, setLastCreated] = useState<NewDeviceResponse | null>(null);
   const [lastRotated, setLastRotated] = useState<RotateDeviceTokenResponse | null>(null);
   const [message, setMessage] = useState("");
@@ -134,6 +159,21 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
     }
   };
 
+  const onMonitoringChange = async (device: AdminDevice, enabled: boolean) => {
+    setMonitoringBusy(device.id);
+    setMessage("");
+    try {
+      const updated = await api.updateDevice(getAdminToken(), device.id, { monitoring_enabled: enabled });
+      if (updated.monitoring_enabled !== enabled) throw new Error("Monitoring preference was not saved.");
+      setDevices(current => current.map(row => row.id === device.id ? updated : row));
+      setMessage(`${device.device_name} ${enabled ? "included in" : "excluded from"} dashboard monitoring.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Monitoring update failed");
+    } finally {
+      setMonitoringBusy(null);
+    }
+  };
+
   const onStartEdit = (device: AdminDevice) => {
     setEditingDeviceId(device.id);
     setEditApartmentId(device.apartment_id);
@@ -184,7 +224,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
     <section className="panel">
       <header className="panel-header">
         <h2>Devices</h2>
-        <p>Provision, rotate tokens, and remove ESP devices by apartment.</p>
+        <p>Select Monitor to include a device in dashboard and overall health checks. Dedicated door alarms stay active.</p>
       </header>
 
       <form onSubmit={onCreate} className="device-form">
@@ -223,7 +263,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
         </div>
       ) : null}
 
-      {message ? <p className="inline-message">{message}</p> : null}
+      {message ? <p className="inline-message" role="status">{message}</p> : null}
 
       <h3>Publish signed firmware</h3>
       <form onSubmit={(event) => void onUploadFirmware(event)} className="grid-form">
@@ -279,7 +319,19 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
                 </td>
                 <td>{device.application_type ?? "Unknown"}</td>
                 <td>
-                  <span className={`status-pill ${statusClass(device.status)}`}>{device.status}</span>
+                  <span className={`status-pill ${device.monitoring_enabled ? statusClass(device.status) : "muted"}`}>
+                    {device.status}
+                  </span>
+                  <label className="device-monitor">
+                    <input
+                      type="checkbox"
+                      aria-label={`Monitor ${device.device_name}`}
+                      checked={device.monitoring_enabled}
+                      disabled={monitoringBusy !== null}
+                      onChange={event => void onMonitoringChange(device, event.target.checked)}
+                    />
+                    Monitor
+                  </label>
                 </td>
                 <td>{formatDateTime(device.last_seen, displayTimezone(device.apartment_timezone))}</td>
                 <td>{device.wifi_ssid ?? "Unknown"}</td>
@@ -292,6 +344,7 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
                     onClick={() => void onCancelFirmware(device.id)}>Cancel queued update</button>}
                   {device.update_error && <div role="alert">{device.update_error}</div>}
                   {device.firmware_seen_at && <small>Reported: {formatDateTime(device.firmware_seen_at, displayTimezone(device.apartment_timezone))}</small>}
+                  <DeviceHealth device={device} timezone={displayTimezone(device.apartment_timezone)} />
                   {releases.some((r) => r.target === device.firmware_target && r.config_id === device.firmware_config_id && r.build_id !== device.firmware_build) && <div className="row-actions">
                     <select aria-label={`Firmware for ${device.device_name}`}
                       value={selectedRelease[device.id] ?? ""}

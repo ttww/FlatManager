@@ -174,3 +174,58 @@ slots 1–4. Local deployment configuration uses `Luna-Intern` in slot 0. Existi
 slots retain their previous order. Changing these files affects future builds;
 it does not update installed devices automatically. WLAN source files (`*.wifi.txt`)
 and populated secret headers are excluded from Git.
+
+## Controller health and relay timing (0.3.0)
+
+The ESP32 loop task subscribes to the task watchdog with panic and reboot enabled.
+It resets the timer at progress checkpoints, with 120 seconds allowed between
+checkpoints. Managed OTA and ArduinoOTA use 600 seconds while downloading.
+Successful writes refresh that window. A broken connection can fail earlier.
+Normal deadlines resume after a failed transfer. An installed update restarts
+the controller. The previous firmware controls the download of 0.3.0 itself.
+
+The controller reconnects Wi-Fi after three minutes without successful command
+polls and requests a reboot after five minutes of failed polling or lost Wi-Fi.
+Thresholds are evaluated after attempts finish. The controller persists a restart
+limit in NVS and rearms it after five minutes of successful polling. Hard hangs
+remain covered by the task watchdog. There is no scheduled reboot.
+
+GPIO 16 on the S2 uses the RMT peripheral for each of the two active-high pulses.
+Each waveform fits in hardware memory, ends LOW and lasts at most 3000 ms HIGH.
+A one-second pause separates pulses. Startup tests only the OFF level. Failure
+of the timer prevents relay activation. The limit applies to the GPIO output.
+A welded relay or a failed controller still requires independent hardware protection.
+
+The authenticated firmware report includes uptime, reset cause, restarts since
+the initial health-enabled boot, heap statistics, RSSI and task watchdog status.
+The API stores only the latest snapshot. Admin > Devices > Diagnostics estimates
+boot time from the server receipt time and uptime. Deploy the API migration and
+admin UI to display reports. Earlier servers ignore the optional diagnostics.
+
+Run the hardware-independent tests from the repository root with
+
+```bash
+c++ -std=c++17 -Wall -Wextra -Werror -Iesp/include esp/test/controller_test.cpp -o /tmp/fm-controller-test
+/tmp/fm-controller-test
+```
+
+## Connection recovery (0.3.1)
+
+Command polls and result reports own the network client until the HTTP object
+has been destroyed, including failed setup, non-200 responses and disconnects.
+A failed or incomplete command transfer is discarded before command processing.
+A failed result report never triggers another relay pulse.
+
+After a successful authenticated firmware check or command poll, the controller
+remembers the configured Wi-Fi slot and SSID in NVS. No password is added to
+this record. An unchanged preference does not trigger a write. The next boot
+tries that network first. With no valid record, including the first boot after
+upgrading from 0.3.0, the configured order applies. Connection failures still
+advance through the configured slots with the existing 30-second timeout.
+
+Run the additional host tests from the repository root with
+
+```bash
+c++ -std=c++17 -Wall -Wextra -Werror -Iesp/include esp/test/connection_test.cpp -o /tmp/fm-connection-test
+/tmp/fm-connection-test
+```

@@ -14,7 +14,7 @@ const links = [
   { to: "/support", label: "Support" },
 ];
 
-export function Sidebar({ warning }: { warning: boolean }) {
+export function Sidebar({ warning, healthy }: { warning: boolean; healthy: boolean }) {
   const navigate = useNavigate();
 
   const onLogout = () => {
@@ -37,8 +37,12 @@ export function Sidebar({ warning }: { warning: boolean }) {
             className={({ isActive }) => `menu-link ${isActive ? "active" : ""}`}
           >
             {link.label}
-            {link.to === "/dashboard" && warning && (
-              <span className="dashboard-alert" role="img" aria-label="Dashboard warning" />
+            {link.to === "/dashboard" && (warning || healthy) && (
+              <span
+                className={warning ? "dashboard-alert" : "dashboard-alert healthy"}
+                role="img"
+                aria-label={warning ? "Dashboard warning" : "Dashboard healthy"}
+              />
             )}
           </NavLink>
         ))}

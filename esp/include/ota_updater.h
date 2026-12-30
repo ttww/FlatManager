@@ -38,6 +38,7 @@ namespace firmware_ota
     {
         WiFiClientSecure client;
         client.setCACert(kRootCa);
+        client.setHandshakeTimeout(15);
         HTTPClient http;
         const String url = build_url("/api/device/firmware");
         if (!url.startsWith("https://") || !http.begin(client, url))
@@ -54,6 +55,7 @@ namespace firmware_ota
         payload["wifi_ip"] = WiFi.localIP().toString();
         const String ssid = WiFi.SSID();
         if (ssid.length()) payload["wifi_ssid"] = ssid;
+        health::report(payload["diagnostics"].to<JsonObject>());
         payload["status"] = state;
         if (release_id) payload["release_id"] = release_id;
         if (error) payload["error"] = error;
@@ -62,9 +64,12 @@ namespace firmware_ota
         const int status = http.POST(body);
         bool ok = false;
         if (status == 200)
-            ok = !deserializeJson(response, http.getString());
+        {
+            StreamString reply;
+            ok = controller_http::readBody(http, reply) && !deserializeJson(response, reply.c_str());
+        }
         http.end();
-        feed_watchdog();
+        health::progress();
         return ok;
     }
 
@@ -81,7 +86,8 @@ namespace firmware_ota
         }
         WiFiClientSecure client;
         client.setCACert(kRootCa);
-        client.setTimeout(15);
+        client.setHandshakeTimeout(15);
+        client.setTimeout(15000);
         HTTPClient http;
         const String url = build_url(path.c_str());
         if (!url.startsWith("https://") || !http.begin(client, url))
@@ -94,6 +100,13 @@ namespace firmware_ota
         if (http.GET() != 200 || http.getSize() != static_cast<int>(expected_size))
         {
             error = "Firmware download failed or size differs";
+            http.end();
+            return false;
+        }
+        WiFiClient *stream = http.getStreamPtr();
+        if (!stream)
+        {
+            error = "Firmware connection lost before download";
             http.end();
             return false;
         }
@@ -112,14 +125,15 @@ namespace firmware_ota
         std::string metadata_window;
         bool metadata_matches = false;
         uint32_t last_data = millis();
-        WiFiClient *stream = http.getStreamPtr();
-        while (received < expected_size && millis() - last_data < 15000)
+        health::progress();
+        while (received < expected_size && millis() - last_data < recovery::kDownloadMs)
         {
-            const size_t available = stream->available();
-            if (available)
+            const int available = stream->available();
+            if (available < 0) break;
+            if (available > 0)
             {
                 const size_t count = stream->readBytes(buffer,
-                    std::min(sizeof(buffer), std::min(available, expected_size - received)));
+                    std::min(sizeof(buffer), std::min(static_cast<size_t>(available), expected_size - received)));
                 if (!count) break;
                 if (!metadata_matches)
                 {
@@ -145,8 +159,9 @@ namespace firmware_ota
                 if (Update.write(buffer, count) != count) break;
                 received += count;
                 last_data = millis();
+                health::progress();
             }
-            feed_watchdog();
+            else if (!http.connected()) break;
             delay(1);
         }
         update_led::show(update_led::Animation::kVerifying);
@@ -187,6 +202,7 @@ namespace firmware_ota
         last_check = millis();
         JsonDocument response;
         if (!report("idle", 0, nullptr, response)) return;
+        remember_working_wifi();
         if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY)
         {
             const esp_err_t result = esp_ota_mark_app_valid_cancel_rollback();
@@ -206,7 +222,10 @@ namespace firmware_ota
         }
         String error;
         Serial.printf("Firmware update: release=%d\n", release_id);
-        if (!download(update, error))
+        health::setDownloading(true);
+        const bool installed = download(update, error);
+        health::setDownloading(false);
+        if (!installed)
         {
             update_led::show(update_led::Animation::kFailure);
             Serial.printf("Firmware update failed: %s\n", error.c_str());

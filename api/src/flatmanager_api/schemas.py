@@ -54,6 +54,8 @@ class AdminDeviceCreateRequest(BaseModel):
 
 
 class AdminDeviceUpdateRequest(BaseModel):
+    # PATCH uses exclude_unset so a name change preserves the current setting.
+    monitoring_enabled: bool = Field(default=True, strict=True)
     apartment_id: str | None = Field(default=None, min_length=1, max_length=100)
     device_name: str | None = Field(default=None, min_length=1, max_length=100)
 
@@ -66,7 +68,20 @@ class AdminDeviceCreateResponse(BaseModel):
     created_at: datetime
 
 
+class ControllerDiagnostics(BaseModel):
+    uptime_s: int = Field(ge=0, le=2**32 - 1)
+    reset_reason: str = Field(min_length=1, max_length=64)
+    restart_count: int | None = Field(default=None, ge=0, le=2**32 - 1)
+    free_heap: int = Field(ge=0, le=2**32 - 1)
+    min_free_heap: int = Field(ge=0, le=2**32 - 1)
+    rssi_dbm: int = Field(ge=-128, le=127)
+    watchdog_active: bool
+
+
 class AdminDeviceSummaryResponse(BaseModel):
+    monitoring_enabled: bool
+    diagnostics: ControllerDiagnostics | None = None
+    last_boot_at: datetime | None = None
     firmware_version: str | None = None
     firmware_build: str | None = None
     firmware_target: str | None = None

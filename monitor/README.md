@@ -26,7 +26,12 @@ The API tests the three UI services over HTTP on the Compose network every
 30 seconds, independently of long polls. The initial result can be `unknown`
 until the first check finishes. These checks cover the HTML entry point only.
 The API reads the database when building each response. The aggregate status
-includes every registered device, including test devices.
+includes devices with monitoring enabled. In Admin > Devices, clear **Monitor**
+to exclude an offline test unit from dashboard warnings and aggregate health.
+Monitoring defaults to enabled. The external snapshot still reports each device's
+actual state and `monitoring_enabled` flag for dedicated alarm clients.
+The door alarm on servi64 remains independent of the dashboard preference.
+Device authentication, command delivery and firmware updates are unchanged.
 
 ## Admin dashboard
 

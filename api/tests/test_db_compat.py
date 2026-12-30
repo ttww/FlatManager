@@ -47,13 +47,16 @@ def test_init_db_adds_wifi_ssid_to_existing_devices(tmp_path: Path, monkeypatch)
 
     with Session(get_engine()) as session:
         session.exec(text("CREATE TABLE devices (id INTEGER PRIMARY KEY)"))
+        session.exec(text("INSERT INTO devices (id) VALUES (1)"))
         session.commit()
 
     init_db()
     init_db()
     with Session(get_engine()) as session:
         columns = {row[1] for row in session.exec(text("PRAGMA table_info(devices)")).all()}
-    assert {"wifi_ssid", "application_type", "wifi_ip"} <= columns
+        assert session.exec(text("SELECT monitoring_enabled FROM devices")).scalar_one() == 1
+    assert "monitoring_enabled" in columns
+    assert {"wifi_ssid", "application_type", "wifi_ip", "diagnostics"} <= columns
     reset_engine_cache()
 
 
@@ -69,5 +72,6 @@ def test_wifi_ssid_migration_on_existing_database(tmp_path: Path, monkeypatch, i
     command.upgrade(config, "head")
     assert "wifi_scans" in inspect(get_engine()).get_table_names()
     columns = {column["name"] for column in inspect(get_engine()).get_columns("devices")}
-    assert {"wifi_ssid", "application_type", "wifi_ip"} <= columns
+    assert "monitoring_enabled" in columns
+    assert {"wifi_ssid", "application_type", "wifi_ip", "diagnostics"} <= columns
     reset_engine_cache()
