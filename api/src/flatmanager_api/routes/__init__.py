@@ -12,10 +12,12 @@ from .firmware import router as firmware_router
 from .guest import router as guest_router
 from .manager import router as manager_router
 from .monitor import router as monitor_router
+from .uptime import router as uptime_router
 from .wifi_scans import router as wifi_scans_router
 
 router = APIRouter()
 router.include_router(monitor_router)
+router.include_router(uptime_router)
 router.include_router(firmware_router)
 router.include_router(wifi_scans_router)
 router.include_router(apartments_router)

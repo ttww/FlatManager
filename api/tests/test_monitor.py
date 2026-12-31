@@ -351,3 +351,117 @@ async def test_monitoring_toggle_preserves_device_and_updates_both_snapshots(cli
     await client.patch(url, headers=admin, json={"monitoring_enabled": True})
     assert (await client.get(DASHBOARD, headers=admin)).json()["status"] == "degraded"
     assert (await client.get(URL, headers=AUTH)).json()["status"] == "degraded"
+
+
+@pytest.mark.parametrize(
+    ("ack_delay", "reported", "expected"),
+    [
+        (7.1674, "done", "done"),
+        (14.999, "done", "done"),
+        (15, "done", "expired"),
+        (16, "done", "expired"),
+        (7, "expired", "expired"),
+    ],
+)
+async def test_delivery_starts_ack_window(client, monkeypatch, ack_delay, reported, expected):
+    """A slow pickup leaves the full acknowledgement window and the original cutoff."""
+    from flatmanager_api.routes import deps, device_agent
+    from flatmanager_api.security import hash_device_token
+
+    admin = {"X-Admin-Token": settings.admin_token}
+    auth = {"Authorization": "Bearer test-door"}
+    now = datetime.now(UTC)
+    created = now - timedelta(seconds=11.76)
+    delivery = created + timedelta(seconds=4.5927)
+    pickup = created + timedelta(seconds=10)
+    deadline = delivery + timedelta(seconds=15)
+    with Session(get_engine()) as db:
+        db.add(Apartment(apartment_id="Luna"))
+        db.add(
+            Device(
+                id=1,
+                apartment_id="Luna",
+                device_name="Door",
+                device_token_hash=hash_device_token("test-door"),
+            )
+        )
+        db.add(
+            DoorCommand(
+                id=1, apartment_id="Luna", device_id=1, created_at=created, expires_at=pickup
+            )
+        )
+        db.add(
+            AccessLog(
+                apartment_id="Luna",
+                command_id=1,
+                timestamp=created,
+                result="success",
+                reason="accepted",
+                ip_address="test",
+            )
+        )
+        db.commit()
+
+    with monkeypatch.context() as clock:
+        clock.setattr(deps, "utc_now", lambda: delivery)
+        response = await client.get("/api/device/wait-command", headers=auth)
+    assert response.json()["command_id"] == 1
+    assert deps.as_utc(datetime.fromisoformat(response.json()["expires_at"])) == pickup
+    with Session(get_engine()) as db:
+        command = db.get(DoorCommand, 1)
+        assert deps.as_utc(command.ack_deadline) == deadline
+        assert deps.as_utc(command.expires_at) == pickup
+
+    dashboard = (await client.get(DASHBOARD, headers=admin)).json()
+    assert dashboard["apartments"][0]["unconfirmed_today"] == 0
+    assert dashboard["activity"][0]["kind"] == "requested"
+    assert dashboard["apartments"][0]["last_timeout"] is None
+    status_url = "/api/guest/command-status/1?apartment_id=Luna"
+    assert (await client.get(status_url)).json()["status"] == "delivered"
+    ack = delivery + timedelta(seconds=ack_delay)
+    monkeypatch.setattr(device_agent, "utc_now", lambda: ack)
+    result = await client.post(
+        "/api/device/command-result", headers=auth, json={"command_id": 1, "status": reported}
+    )
+    assert result.status_code == 200
+    assert (await client.get(status_url)).json()["status"] == expected
+    access = (await client.get(URL, headers=AUTH)).json()["apartments"][0]
+    assert access["last_command_state"] == expected
+    if expected == "done":
+        assert datetime.fromisoformat(access["last_opened"]) == ack
+        assert access["last_result"] == "success"
+        assert access["last_timeout"] is None
+    else:
+        assert access["last_opened"] is None
+        assert access["last_result"] == "expired"
+        if reported == "expired":
+            assert datetime.fromisoformat(access["last_timeout"]) == ack
+
+
+async def test_missing_ack_wakes_at_delivery_deadline(client):
+    now = datetime.now(UTC)
+    deadline = now + timedelta(seconds=0.5)
+    with Session(get_engine()) as db:
+        db.add(Apartment(apartment_id="Luna"))
+        db.add(
+            DoorCommand(
+                apartment_id="Luna",
+                device_id=1,
+                status="delivered",
+                created_at=now - timedelta(seconds=20),
+                expires_at=now - timedelta(seconds=10),
+                delivered_at=deadline - timedelta(seconds=15),
+                ack_deadline=deadline,
+            )
+        )
+        db.commit()
+    first = (await client.get(URL, headers=AUTH)).json()
+    assert first["apartments"][0]["last_command_state"] == "delivered"
+    assert first["apartments"][0]["last_timeout"] is None
+    response = await asyncio.wait_for(
+        client.get(URL, headers=AUTH, params={"since": first["revision"]}), 2
+    )
+    access = response.json()["apartments"][0]
+    assert access["last_command_state"] == "expired"
+    assert datetime.fromisoformat(access["last_timeout"]) == deadline
+    assert access["last_opened"] is None

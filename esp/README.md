@@ -198,9 +198,11 @@ A welded relay or a failed controller still requires independent hardware protec
 
 The authenticated firmware report includes uptime, reset cause, restarts since
 the initial health-enabled boot, heap statistics, RSSI and task watchdog status.
-The API stores only the latest snapshot. Admin > Devices > Diagnostics estimates
-boot time from the server receipt time and uptime. Deploy the API migration and
-admin UI to display reports. Earlier servers ignore the optional diagnostics.
+The API keeps the latest full snapshot and a limited history of earlier boots.
+Admin > Devices > Uptime & restarts estimates boot times from server receipt
+times and uptime. Only the most recent reset reason survives multiple restarts
+between reports. Deploy the API migration and admin UI to display the history.
+Earlier servers ignore the optional diagnostics.
 
 Run the hardware-independent tests from the repository root with
 

@@ -1,7 +1,8 @@
 # ruff: noqa: F403,F405
 from fastapi import APIRouter
+from sqlmodel import delete
 
-from ..models import WifiScan
+from ..models import DeviceOutage, DeviceRun, WifiScan
 from .deps import *
 
 router = APIRouter(prefix="/api")
@@ -151,8 +152,8 @@ def admin_delete_device(
     if device is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
 
-    for scan in session.exec(select(WifiScan).where(WifiScan.device_id == device_id)).all():
-        session.delete(scan)
+    for model in (WifiScan, DeviceRun, DeviceOutage):
+        session.exec(delete(model).where(model.device_id == device_id))
     session.delete(device)
     session.commit()
 
@@ -309,60 +310,6 @@ def is_retry_too_fast(session: Session, *, apartment_id: str, ip_address: str) -
     elapsed = (utc_now() - as_utc(latest_failure.timestamp)).total_seconds()
     return elapsed < settings.guest_min_retry_interval_seconds
 
-
-def expire_pending_commands(session: Session, *, device_id: int) -> None:
-    now = utc_now()
-    commands = session.exec(
-        select(DoorCommand).where(
-            DoorCommand.device_id == device_id,
-            DoorCommand.status == "pending",
-            DoorCommand.expires_at < now,
-        )
-    ).all()
-    for command in commands:
-        command.status = "expired"
-        command.acknowledged_at = now
-
-
-def fetch_oldest_pending_command(session: Session, *, device_id: int) -> DoorCommand | None:
-    """Fetch oldest non-expired pending command for device."""
-    now = utc_now()
-    command = session.exec(
-        select(DoorCommand)
-        .where(
-            DoorCommand.device_id == device_id,
-            DoorCommand.status == "pending",
-            DoorCommand.expires_at >= now,
-        )
-        .order_by(DoorCommand.created_at.asc())
-    ).first()
-    return command
-
-
-def try_claim_command(session: Session, *, command_id: int, device_id: int) -> DoorCommand | None:
-    """
-    Atomically claim a command by transitioning pending -> delivered.
-
-    Returns the claimed command if successful, None if already claimed or not found.
-    """
-    now = utc_now()
-    command = session.exec(
-        select(DoorCommand).where(
-            DoorCommand.id == command_id,
-            DoorCommand.device_id == device_id,
-            DoorCommand.status == "pending",
-        )
-    ).first()
-
-    if command is None:
-        return None
-
-    command.status = "delivered"
-    command.delivered_at = now
-    session.add(command)
-    session.commit()
-    session.refresh(command)
-    return command
 
 @router.get(
     "/admin/devices/status",

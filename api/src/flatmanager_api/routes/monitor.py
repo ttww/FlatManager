@@ -17,7 +17,14 @@ from ..db import get_engine
 from ..models import AccessCode, AccessLog, Apartment, Device, DoorCommand
 from ..monitor import Monitor
 from ..settings import settings
-from .deps import as_utc, derive_device_status, is_dummy_access_code_record, require_admin_token
+from .deps import (
+    as_utc,
+    command_deadline_sql,
+    derive_device_status,
+    effective_command_status,
+    is_dummy_access_code_record,
+    require_admin_token,
+)
 
 router = APIRouter(prefix="/api", tags=["system"])
 bearer = HTTPBearer(auto_error=False, scheme_name="MonitorToken")
@@ -56,24 +63,23 @@ def apartment_status(
         .order_by(DoorCommand.id.desc())
         .limit(1)
     ).first()
-    command_state = command.status if command else None
-    if command_state in ("pending", "delivered") and as_utc(command.expires_at) <= now:
-        command_state = "expired"
+    command_state = effective_command_status(command, now) if command else None
+    deadline = command_deadline_sql()
 
     # Several guests can request the door before the first command expires.
-    outstanding = select(DoorCommand.expires_at).where(
+    outstanding = select(deadline).where(
         DoorCommand.apartment_id == key, DoorCommand.status.in_(("pending", "delivered"))
     )
     next_expiry = db.exec(
-        outstanding.where(DoorCommand.expires_at > now).order_by(DoorCommand.expires_at).limit(1)
+        outstanding.where(deadline > now).order_by(deadline).limit(1)
     ).first()
     if next_expiry:
         deadlines.append(as_utc(next_expiry))
     last_timeout = db.exec(
-        select(func.max(DoorCommand.expires_at)).where(
+        select(func.max(deadline)).where(
             DoorCommand.apartment_id == key,
             DoorCommand.status.in_(("pending", "delivered", "expired")),
-            DoorCommand.expires_at <= now,
+            deadline <= now,
         )
     ).one()
 
@@ -114,7 +120,7 @@ def apartment_status(
                     DoorCommand.status.in_(("failed", "ignored", "expired")),
                     and_(
                         DoorCommand.status.in_(("pending", "delivered")),
-                        DoorCommand.expires_at <= now,
+                        deadline <= now,
                     ),
                 ),
             )
@@ -141,13 +147,7 @@ def recent_activity(db: Session, now: datetime) -> list[dict]:
         if log.result == "success":
             if log.reason in ("accepted", "manual_open_requested"):
                 kind = "requested"
-                if command and (
-                    command.status == "expired"
-                    or (
-                        command.status in ("pending", "delivered")
-                        and as_utc(command.expires_at) <= now
-                    )
-                ):
+                if command and effective_command_status(command, now) == "expired":
                     kind = "timeout"
             elif command and command.status == "done":
                 kind = "confirmed"

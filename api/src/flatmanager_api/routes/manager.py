@@ -35,6 +35,7 @@ from .access_codes import (
 from .commands import get_manual_open_device, queue_manual_open
 from .deps import (
     as_utc,
+    effective_command_status,
     get_apartment_or_404,
     require_admin_token,
     utc_now,
@@ -319,7 +320,9 @@ def manager_audit(
                 "action": row.action,
                 "resource_id": row.resource_id,
                 "created_at": row.created_at,
-                "command_status": command.status if command else row.command_status,
+                "command_status": (
+                    effective_command_status(command, utc_now()) if command else row.command_status
+                ),
             }
         )
     return result
@@ -441,4 +444,4 @@ def command_status(command_id: int, session: SessionDep, manager: ManagerDep) ->
     command = session.get(DoorCommand, command_id)
     if not command or command.apartment_id != manager.apartment_id:
         raise HTTPException(status_code=404, detail="Command not found")
-    return {"status": command.status}
+    return {"status": effective_command_status(command, utc_now())}

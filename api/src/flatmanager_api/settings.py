@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     manager_ui_origin: str = Field(default="")
 
     command_expiration_seconds: int = Field(default=10)
+    command_ack_timeout_seconds: int = Field(default=15, gt=0)
     default_open_duration_ms: int = Field(default=1500)
 
     long_poll_timeout_seconds: int = Field(default=60)

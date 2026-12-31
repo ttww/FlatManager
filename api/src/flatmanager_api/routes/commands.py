@@ -60,7 +60,7 @@ def admin_delete_all_commands(
             )
         ).all()
         for event in events:
-            event.command_status = command.status
+            event.command_status = effective_command_status(command, utc_now())
             event.command_removed = True
             session.add(event)
         session.delete(command)

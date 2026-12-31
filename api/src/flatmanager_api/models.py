@@ -135,6 +135,28 @@ class Device(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class DeviceRun(SQLModel, table=True):
+    """Last reported uptime of an earlier boot. The latest one lives on Device."""
+
+    __tablename__ = "device_runs"
+
+    id: int | None = Field(default=None, primary_key=True)
+    device_id: int = Field(foreign_key="devices.id", index=True)
+    reported_at: datetime
+    uptime_s: int
+    reset_reason: str = Field(max_length=64)
+    restart_count: int | None = None
+
+
+class DeviceOutage(SQLModel, table=True):
+    __tablename__ = "device_outages"
+
+    id: int | None = Field(default=None, primary_key=True)
+    device_id: int = Field(foreign_key="devices.id", index=True)
+    offline_at: datetime
+    recovered_at: datetime
+
+
 class WifiScan(SQLModel, table=True):
     __tablename__ = "wifi_scans"
     __table_args__ = (
@@ -178,6 +200,8 @@ class DoorCommand(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     expires_at: datetime = Field(default_factory=default_command_expiration, index=True)
     delivered_at: datetime | None = Field(default=None)
+    # Only new deliveries have a separate deadline. Keep historical timeouts unchanged.
+    ack_deadline: datetime | None = Field(default=None)
     acknowledged_at: datetime | None = Field(default=None)
     source: str = Field(default="guest", max_length=64)
     access_code_id: int | None = Field(default=None, foreign_key="access_codes.id")

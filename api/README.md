@@ -22,6 +22,16 @@ Gallery settings:
 - `APARTMENT_GALLERY_DIR` controls where apartment gallery files are stored.
 - `APARTMENT_GALLERY_MAX_IMAGES` limits images per apartment (default `20`).
 
+## Door command deadlines
+
+- `COMMAND_EXPIRATION_SECONDS` sets the pickup window (10 seconds by default).
+  The device always receives this original `expires_at` as its cutoff to start opening.
+- On delivery the server stores `ack_deadline` using `COMMAND_ACK_TIMEOUT_SECONDS`
+  (15 seconds by default). A successful result must arrive before this deadline.
+  The admin command list shows the applicable deadline in `expires_at`.
+- Monitoring, guest status, manager status and firmware installation checks use the
+  same deadline. Existing records keep their original deadline until first delivery.
+
 ## Run (development)
 
 - Start API with auto-reload:
@@ -166,6 +176,25 @@ Rotate token if needed (invalidates previous token immediately):
 curl -s -X POST "http://127.0.0.1:8000/api/admin/devices/1/rotate-token" \
   -H "X-Admin-Token: flatmanager-admin-dev-token"
 ```
+
+## Device uptime history
+
+`GET /api/admin/devices/{device_id}/uptime` requires `X-Admin-Token`. The response
+includes the server time (`as_of`), runs and heartbeat outages in chronological
+order. Times are UTC. The existing diagnostic snapshot supplies the latest run.
+The API retains the final report of up to 1,000 previous runs and up to 1,000
+completed outages per device. Deleting a device also removes its history.
+
+The restart counter or a drop in uptime identifies a new boot. Without a counter,
+the API also checks whether the estimated boot time moved beyond the previous
+report, allowing ten seconds for timing jitter. Counter jumps cannot reveal
+intermediate causes. A run ends on the chart at its last reported uptime.
+
+An outage starts at the last heartbeat plus `DEVICE_ONLINE_THRESHOLD_SECONDS`
+and ends on the next heartbeat. An ongoing outage has a null `recovered_at`.
+The controller can keep running while the API is unreachable. The history
+starts with the snapshot available at deployment. Earlier outages cannot be
+reconstructed from it.
 
 ## Migrations
 

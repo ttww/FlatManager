@@ -17,6 +17,7 @@ import type {
   Manager,
   ManagerAudit,
   RotateDeviceTokenResponse,
+  UptimeHistory,
 } from "../types";
 import { clearAdminToken } from "./session";
 
@@ -103,6 +104,9 @@ export const api = {
   },
   listWifiScans(token: string, deviceId: number, limit = 20) {
     return request<WifiScan[]>(`/api/admin/devices/${deviceId}/wifi-scans?limit=${limit}`, token);
+  },
+  deviceUptime(token: string, deviceId: number, signal: AbortSignal) {
+    return request<UptimeHistory>(`/api/admin/devices/${deviceId}/uptime`, token, { signal, cache: "no-store" });
   },
   listFirmware(token: string) {
     return request<FirmwareRelease[]>("/api/admin/firmware", token);

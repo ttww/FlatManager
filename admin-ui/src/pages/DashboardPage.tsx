@@ -162,7 +162,7 @@ export function DashboardPage({ timezoneDisplayMode, browserTimezone }: Props) {
                 const label = wifi ? "Wi-Fi watcher" : device.type === "door-opener" ? "Door opener" : device.name;
                 const timestamp = device.offline_since ?? device.last_seen;
                 return (
-                  <Link className="dash-device" key={device.id} to={wifi ? "/wifi-watcher" : "/devices"}>
+                  <Link className="dash-device" key={device.id} to={wifi ? "/wifi-watcher" : `/devices?device=${device.id}`}>
                     <span className="dash-icon"><Icon name={wifi ? "wifi" : "door"} /></span>
                     <div>
                       <strong>{label}</strong>

@@ -168,6 +168,13 @@ def test_restart_without_activation_is_failure_and_pending_door_blocks_update(ot
         session.commit()
     assert client.post(install, headers=admin).status_code == 409
     with Session(get_engine()) as session:
+        command = session.get(DoorCommand, 1)
+        command.status = "delivered"
+        command.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        command.ack_deadline = datetime.now(UTC) + timedelta(seconds=5)
+        session.commit()
+    assert client.post(install, headers=admin).status_code == 409
+    with Session(get_engine()) as session:
         session.delete(session.get(DoorCommand, 1))
         session.commit()
     assert client.post(install, headers=admin).status_code == 200

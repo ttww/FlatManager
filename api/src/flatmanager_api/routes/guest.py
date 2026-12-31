@@ -350,4 +350,4 @@ def guest_command_status(
     if command is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Command not found")
 
-    return GuestCommandStatusResponse(status=command.status)
+    return GuestCommandStatusResponse(status=effective_command_status(command, utc_now()))

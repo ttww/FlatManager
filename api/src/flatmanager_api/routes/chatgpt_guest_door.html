@@ -111,7 +111,7 @@
     }
 
     async function poll(commandId) {
-      for (let attempt = 0; attempt < 12; attempt += 1) {
+      for (let attempt = 0; attempt < 26; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         const reply = await call("get_luna_door_command_status", { command_id: commandId });
         const state = reply?.structuredContent?.status;

@@ -180,6 +180,21 @@ def apartment_timezone_for(apartment_id: str, timezone_map: dict[str, str]) -> s
     return timezone_map.get(apartment_id, "UTC")
 
 
+def command_deadline(command: DoorCommand) -> datetime:
+    """Return the active server deadline, preserving the original ESP execution cutoff."""
+    return as_utc(command.ack_deadline or command.expires_at)
+
+
+def command_deadline_sql():
+    return func.coalesce(DoorCommand.ack_deadline, DoorCommand.expires_at)
+
+
+def effective_command_status(command: DoorCommand, now: datetime) -> str:
+    if command.status in ("pending", "delivered") and command_deadline(command) <= now:
+        return "expired"
+    return command.status
+
+
 def command_to_summary(command: DoorCommand, apartment_timezone: str) -> CommandSummaryResponse:
     return CommandSummaryResponse(
         id=command.id,
@@ -187,10 +202,10 @@ def command_to_summary(command: DoorCommand, apartment_timezone: str) -> Command
         apartment_timezone=apartment_timezone,
         device_id=command.device_id,
         command=command.command,
-        status=command.status,
+        status=effective_command_status(command, utc_now()),
         duration_ms=command.duration_ms,
         created_at=command.created_at,
-        expires_at=command.expires_at,
+        expires_at=command_deadline(command),
         delivered_at=command.delivered_at,
         acknowledged_at=command.acknowledged_at,
     )
@@ -474,7 +489,7 @@ def expire_pending_commands(session: Session, *, device_id: int) -> None:
         select(DoorCommand).where(
             DoorCommand.device_id == device_id,
             DoorCommand.status == "pending",
-            DoorCommand.expires_at < now,
+            DoorCommand.expires_at <= now,
         )
     ).all()
     for command in commands:
@@ -490,7 +505,7 @@ def fetch_oldest_pending_command(session: Session, *, device_id: int) -> DoorCom
         .where(
             DoorCommand.device_id == device_id,
             DoorCommand.status == "pending",
-            DoorCommand.expires_at >= now,
+            DoorCommand.expires_at > now,
         )
         .order_by(DoorCommand.created_at.asc())
     ).first()
@@ -504,20 +519,26 @@ def try_claim_command(session: Session, *, command_id: int, device_id: int) -> D
     Returns the claimed command if successful, None if already claimed or not found.
     """
     now = utc_now()
-    command = session.exec(
-        select(DoorCommand).where(
+    # Recheck the pickup cutoff in the write itself, even after a successful fetch.
+    command = session.scalars(
+        update(DoorCommand)
+        .where(
             DoorCommand.id == command_id,
             DoorCommand.device_id == device_id,
             DoorCommand.status == "pending",
+            DoorCommand.expires_at > now,
         )
-    ).first()
-
+        .values(status="delivered")
+        .returning(DoorCommand)
+        .execution_options(synchronize_session=False, populate_existing=True)
+    ).one_or_none()
     if command is None:
+        session.rollback()
         return None
 
-    command.status = "delivered"
+    # Flush the timestamps in the same transaction so the monitor re-arms its timer.
     command.delivered_at = now
-    session.add(command)
+    command.ack_deadline = now + timedelta(seconds=settings.command_ack_timeout_seconds)
     session.commit()
     session.refresh(command)
     return command

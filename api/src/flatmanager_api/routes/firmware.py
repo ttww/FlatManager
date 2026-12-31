@@ -23,7 +23,8 @@ from ..db import get_session
 from ..models import Device, DoorCommand, FirmwareRelease
 from ..schemas import ControllerDiagnostics
 from ..settings import settings
-from .deps import get_current_device, require_admin_token, utc_now
+from .deps import command_deadline_sql, get_current_device, require_admin_token, utc_now
+from .uptime import archive_previous_run
 
 router = APIRouter(prefix="/api", tags=["firmware"])
 PUBLIC_KEY = Path(__file__).parents[1].joinpath("ota-public.pem").read_bytes()
@@ -160,7 +161,7 @@ def install_release(
         select(DoorCommand).where(
             DoorCommand.device_id == device_id,
             DoorCommand.status.in_(["pending", "delivered"]),
-            DoorCommand.expires_at > utc_now(),
+            command_deadline_sql() > utc_now(),
         )
     ).first()
     if command:
@@ -185,11 +186,13 @@ def report_firmware(
     expected_binding = hashlib.sha256(raw_token.encode()).hexdigest()
     if not hmac.compare_digest(payload.config_id, expected_binding):
         raise HTTPException(409, "Firmware configuration does not match the authenticated device")
+    now = utc_now()
+    archive_previous_run(session, device, payload.diagnostics, now)
     device.firmware_version = payload.version
     device.firmware_build = payload.build_id
     device.firmware_target = payload.target
     device.firmware_config_id = payload.config_id
-    device.firmware_seen_at = utc_now()
+    device.firmware_seen_at = now
     device.application_type = payload.application_type
     device.wifi_ip = str(payload.wifi_ip) if payload.wifi_ip is not None else None
     device.wifi_ssid = payload.wifi_ssid

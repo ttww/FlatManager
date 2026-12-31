@@ -82,6 +82,14 @@ export type ControllerDiagnostics = {
   watchdog_active: boolean;
 };
 
+export type UptimeHistory = {
+  as_of: string;
+  runs: Array<Pick<ControllerDiagnostics, "uptime_s" | "reset_reason" | "restart_count"> & {
+    reported_at: string;
+  }>;
+  outages: Array<{ offline_at: string; recovered_at: string | null }>;
+};
+
 export type AdminDevice = {
   monitoring_enabled: boolean;
   diagnostics?: ControllerDiagnostics | null;

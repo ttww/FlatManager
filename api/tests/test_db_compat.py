@@ -70,7 +70,11 @@ def test_wifi_ssid_migration_on_existing_database(tmp_path: Path, monkeypatch, i
         init_db()
 
     command.upgrade(config, "head")
+    assert "ack_deadline" in {
+        column["name"] for column in inspect(get_engine()).get_columns("door_commands")
+    }
     assert "wifi_scans" in inspect(get_engine()).get_table_names()
+    assert {"device_runs", "device_outages"} <= set(inspect(get_engine()).get_table_names())
     columns = {column["name"] for column in inspect(get_engine()).get_columns("devices")}
     assert "monitoring_enabled" in columns
     assert {"wifi_ssid", "application_type", "wifi_ip", "diagnostics"} <= columns

@@ -1,0 +1,125 @@
+.content-shell:has(.devices-panel) {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.devices-panel .grid-form > *, .devices-panel input { min-width: 0; max-width: 100%; }
+
+.uptime-panel {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.uptime-panel .panel-header,
+.uptime-graph figcaption,
+.uptime-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.uptime-panel .panel-header { flex-wrap: wrap; }
+.uptime-panel select {
+  margin-left: auto;
+  max-width: min(100%, 22rem);
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: #214e41;
+  background: white;
+  font: inherit;
+  font-size: .92rem;
+  padding: 6px 10px;
+}
+.uptime-panel .timezone-toggle button { padding: 8px 12px; }
+.uptime-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin: 22px 0 0;
+}
+.uptime-metrics div + div {
+  padding-left: 18px;
+  border-left: 1px solid #e8e1d7;
+}
+.uptime-metrics dt, .uptime-note, .uptime-graph { color: var(--muted); font-size: .81rem; }
+.uptime-metrics dd {
+  margin: 4px 0 0;
+  font-size: clamp(1rem, 1.8cqw, 1.25rem);
+  font-weight: 600;
+}
+.uptime-metrics div:first-child dd { color: #106951; }
+
+.uptime-graph {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  grid-template-rows: 164px 36px auto;
+  margin: 28px 8px 16px 0;
+  font-size: .77rem;
+}
+.uptime-graph svg { display: block; overflow: visible; }
+.uptime-axis, .uptime-ticks { position: relative; }
+.uptime-axis span { position: absolute; right: 10px; transform: translateY(-50%); white-space: nowrap; }
+.uptime-ticks { grid-column: 2; }
+.uptime-ticks span { position: absolute; top: 9px; transform: translateX(-50%); white-space: nowrap; }
+.uptime-ticks span:first-child { transform: none; }
+.uptime-ticks span:last-child { transform: translateX(-100%); }
+.uptime-graph figcaption { grid-column: 1 / -1; flex-wrap: wrap; gap: 6px 16px; }
+.uptime-graph figcaption span:last-child { margin-left: auto; }
+.uptime-key { gap: 6px; }
+.uptime-key::before { content: ""; width: 9px; height: 9px; flex: none; }
+.uptime-key.run::before { background: #11795e; width: 16px; height: 3px; border-radius: 2px; }
+.uptime-key.boot::before { background: #bd7115; border-radius: 50%; }
+.uptime-key.outage::before { background: #f3c6b8; border: 1px solid #b65b42; }
+
+.uptime-events {
+  padding: 0;
+  margin: 16px 0 0;
+  max-height: 28rem;
+  overflow-y: auto;
+  list-style: none;
+  font-size: .87rem;
+}
+.uptime-events li {
+  display: grid;
+  grid-template-columns: 5.5em 12em 1fr auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 11px 0;
+  border-top: 1px solid #e8e1d7;
+}
+.uptime-events small { grid-column: 3 / -1; color: #915218; font-size: .82rem; }
+.uptime-events time, .uptime-events span:not(.uptime-key) { color: var(--muted); }
+.uptime-more {
+  background: transparent;
+  color: #106951;
+  border: 0;
+  font: inherit;
+  font-size: .87rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 0;
+}
+.uptime-more:hover { text-decoration: underline; }
+.uptime-note { margin: 10px 0 0; }
+
+@container (max-width: 780px) {
+  .uptime-panel .panel-header h2 { flex: 1 0 70%; }
+  .uptime-panel select { margin-left: 0; flex: 1 1 240px; max-width: 100%; }
+  .uptime-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .uptime-metrics div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .uptime-events li { grid-template-columns: 1fr auto; }
+  .uptime-events small { grid-column: 1 / -1; }
+  .uptime-events time, .uptime-events span:not(.uptime-key) { text-align: right; }
+}
+@container (max-width: 440px) {
+  .uptime-graph { grid-template-rows: 130px 36px auto; }
+  .uptime-ticks span:nth-child(even) { display: none; }
+  .uptime-events li { grid-template-columns: 1fr 10em; }
+  .uptime-events time { font-size: .8rem; }
+  .uptime-graph figcaption span:last-child { margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .content-shell:has(.devices-panel) { padding: 12px; }
+  .uptime-panel { padding: 14px; }
+}

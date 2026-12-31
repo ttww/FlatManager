@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
 import { QrModal } from "../components/QrModal";
+import { UptimePanel } from "../components/UptimePanel";
 import { api } from "../lib/api";
 import { formatDateTime, getDisplayTimezone, statusClass, type TimezoneDisplayMode } from "../lib/format";
 import { guestUrl } from "../lib/guestUrl";
@@ -220,8 +221,9 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
       ? `Last Seen (Local: ${browserTimezone})`
       : "Last Seen (Apartment Timezone)";
 
-  return (
-    <section className="panel">
+  return <>
+    {devices.length > 0 && <UptimePanel devices={devices} displayTimezone={displayTimezone} />}
+    <section className="panel devices-panel">
       <header className="panel-header">
         <h2>Devices</h2>
         <p>Select Monitor to include a device in dashboard and overall health checks. Dedicated door alarms stay active.</p>
@@ -407,5 +409,5 @@ export function DevicesPage({ timezoneDisplayMode, browserTimezone }: DevicesPag
         />
       ) : null}
     </section>
-  );
+  </>;
 }

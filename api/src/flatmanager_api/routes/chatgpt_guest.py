@@ -26,7 +26,7 @@ from .chatgpt_guest_auth import (
     mcp_origin,
     public_origin,
 )
-from .deps import as_utc, utc_now
+from .deps import effective_command_status, utc_now
 from .guest import queue_guest_open
 
 router = APIRouter(include_in_schema=False)
@@ -209,9 +209,7 @@ def call_tool(request: Request, session: Database, name: str, arguments: dict) -
             or command.source != SOURCE
         ):
             return result("Command unavailable.", error=True)
-        state = command.status
-        if state in {"pending", "delivered"} and as_utc(command.expires_at) <= now:
-            state = "expired"
+        state = effective_command_status(command, now)
         return {**result("Door command status."), "structuredContent": {"status": state}}
 
     consumed = session.exec(

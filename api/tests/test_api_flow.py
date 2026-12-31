@@ -1033,3 +1033,23 @@ def test_admin_get_missing_apartment_returns_not_found(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 404
+
+
+def test_pickup_cutoff_and_single_claim(tmp_path: Path, monkeypatch) -> None:
+    from flatmanager_api.routes import deps
+
+    _prepare_test_db(tmp_path)
+    now = datetime.now(UTC)
+    monkeypatch.setattr(deps, "utc_now", lambda: now)
+    with Session(get_engine()) as db:
+        db.add(DoorCommand(id=1, device_id=1, apartment_id="Luna", expires_at=now))
+        db.add(
+            DoorCommand(
+                id=2, device_id=1, apartment_id="Luna", expires_at=now + timedelta(seconds=1)
+            )
+        )
+        db.commit()
+        assert deps.try_claim_command(db, command_id=1, device_id=1) is None
+        assert db.get(DoorCommand, 1).ack_deadline is None
+        assert deps.try_claim_command(db, command_id=2, device_id=1) is not None
+        assert deps.try_claim_command(db, command_id=2, device_id=1) is None

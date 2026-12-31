@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from .deps import *
+from .uptime import record_heartbeat
 
 router = APIRouter(prefix="/api")
 
@@ -33,7 +34,7 @@ async def wait_command(
     now = utc_now()
 
     # Heartbeat: entry
-    device.last_seen = now
+    record_heartbeat(session, device, now)
     device.updated_at = now
     device.last_ip = request.client.host if request.client else None
     device.online_status = "online"
@@ -88,7 +89,7 @@ async def wait_command(
     finally:
         # Heartbeat: exit
         now = utc_now()
-        device.last_seen = now
+        record_heartbeat(session, device, now)
         device.updated_at = now
         session.add(device)
         session.commit()
@@ -124,13 +125,14 @@ def command_result(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Command not found")
 
     now = utc_now()
-    expires_at = as_utc(command.expires_at)
-
-    if expires_at is not None and expires_at < now and status_value == "done":
+    if status_value == "done" and now >= command_deadline(command):
         command.status = "expired"
     else:
         command.status = status_value
 
+    # An explicit device expiry ends the wait immediately, even before the ACK timer.
+    if status_value == "expired" and command.ack_deadline is not None:
+        command.ack_deadline = min(now, command_deadline(command))
     command.acknowledged_at = now
 
     ip_address = request.client.host if request.client else "unknown"

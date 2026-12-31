@@ -35,6 +35,11 @@ def init_db() -> None:
 def _ensure_schema_compatibility(engine) -> None:
     inspector = inspect(engine)
     table_names = set(inspector.get_table_names())
+    if "door_commands" in table_names and "ack_deadline" not in {
+        c["name"] for c in inspector.get_columns("door_commands")
+    }:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE door_commands ADD COLUMN ack_deadline DATETIME"))
     if "devices" in table_names:
         device_columns = {c["name"] for c in inspector.get_columns("devices")}
         with engine.begin() as connection:
